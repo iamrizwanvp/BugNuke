@@ -1106,3 +1106,12 @@ button:disabled {
 .case-context p {
   margin: 5px 0;
 }
+.editor-fields {
+  border: 0;
+  padding: 0;
+  margin: 0;
+  min-width: 0;
+}
+.editor-fields:empty {
+  display: none;
+}

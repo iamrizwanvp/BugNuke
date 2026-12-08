@@ -1,6 +1,7 @@
 import { isEngine, type Engine } from "./workspace";
 
 export type CaseSpec = {
+  revision?: number;
   id: string;
   title: string;
   engine: Engine;

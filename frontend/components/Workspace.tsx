@@ -40,6 +40,7 @@ import {
   type Run,
 } from "../lib/workspace";
 
+import { loadWorkspace, saveCase, saveManualRun } from "../lib/api";
 import { CaseAuthor } from "./CaseAuthor";
 import { readCases, persistCase, type CaseSpec } from "../lib/business-cases";
 
@@ -99,7 +100,10 @@ function Dialog({
   return (
     <dialog
       ref={ref}
-      onCancel={close}
+      onCancel={(e) => {
+        e.preventDefault();
+        close();
+      }}
       onClick={(e) => {
         if (e.target === ref.current) close();
       }}
@@ -170,15 +174,18 @@ function RunRows({ runs, open }: { runs: Run[]; open: (r: Run) => void }) {
 }
 function ManualForm({
   environment,
+  live,
   initial,
   save,
 }: {
   environment: Environment;
+  live: boolean;
   initial: { suite?: string; engine?: Engine; spec?: CaseSpec };
   save: (r: Run) => void;
 }) {
   const [engine, setEngine] = useState<Engine>(initial.engine ?? "Web UI");
   const [name, setName] = useState(initial.suite ?? suites[engine][0]);
+  const [runId] = useState(() => "MAN-" + crypto.randomUUID());
   function submit(e: FormEvent<HTMLFormElement>) {
     e.preventDefault();
     const data = new FormData(e.currentTarget);
@@ -186,11 +193,15 @@ function ManualForm({
       actual = String(data.get("actual")).trim();
     if (!expected || !actual) return;
     save({
-      id: "MAN-" + crypto.randomUUID(),
+      id: runId,
       name,
       engine,
       environment,
-      build: environment === "Staging" ? "2.8.0" : "2.9.0-dev",
+      build: live
+        ? String(data.get("build")).trim()
+        : environment === "Staging"
+          ? "2.8.0"
+          : "2.9.0-dev",
       time: new Date().toISOString(),
       businessCase: initial.spec,
       checks: [
@@ -206,8 +217,10 @@ function ManualForm({
   return (
     <form onSubmit={submit}>
       <p className="hint">
-        Record a manual check in {environment}. Results are saved in this
-        browser.
+        Record a manual check in {environment}.{" "}
+        {live
+          ? "The server stores the observation with the approved case revision."
+          : "Results are saved in this browser."}
       </p>
       <label>
         Module
@@ -237,6 +250,18 @@ function ManualForm({
           ))}
         </select>
       </label>
+      {live && (
+        <label>
+          Build under test
+          <input
+            name="build"
+            maxLength={160}
+            required
+            pattern=".*\S.*"
+            placeholder="e.g. ERP 2.8.1"
+          />
+        </label>
+      )}
       {initial.spec && (
         <div className="case-context">
           <b>{initial.spec.actor}</b>
@@ -291,15 +316,39 @@ export function Workspace() {
     [module, setModule] = useState<Engine | "All">("All"),
     [search, setSearch] = useState(""),
     [businessCases, setBusinessCases] = useState<CaseSpec[]>([]),
+    [mode, setMode] = useState<"loading" | "live" | "demo" | "offline">(
+      "loading",
+    ),
+    [saving, setSaving] = useState(false),
     [manual, setManual] = useState<Run[]>([]),
     [motion, setMotion] = useState(true),
     [notice, setNotice] = useState("");
   useEffect(() => {
+    let active = true;
+    try {
+      setMotion(localStorage.getItem("bugnuke:motion") !== "off");
+    } catch {}
+    if (document.querySelector('meta[name="bugnuke-api"]')) {
+      loadWorkspace()
+        .then((data) => {
+          if (active) {
+            setBusinessCases(data.cases);
+            setManual(data.runs);
+            setMode("live");
+          }
+        })
+        .catch(() => {
+          if (active) setMode("offline");
+        });
+      return () => {
+        active = false;
+      };
+    }
+    setMode("demo");
     try {
       setBusinessCases(readCases());
       const raw = JSON.parse(localStorage.getItem(storageKey) ?? "[]");
       if (Array.isArray(raw)) setManual(raw.filter(isRun));
-      setMotion(localStorage.getItem("bugnuke:motion") !== "off");
     } catch {
       setNotice("Saved preferences could not be loaded.");
     }
@@ -316,13 +365,14 @@ export function Workspace() {
     window.addEventListener("keydown", key);
     return () => window.removeEventListener("keydown", key);
   }, []);
-  const runs = [...manual, ...seed]
+  const live = mode === "live";
+  const runs = [...manual, ...(live ? [] : seed)]
       .filter((r) => r.environment === env)
       .sort((a, b) => b.time.localeCompare(a.time)),
     checks = runs.flatMap((r) => r.checks),
     passed = checks.filter((c) => c.passed).length,
     failures = runs.filter((r) => !isPassing(r));
-  const build = env === "Staging" ? "2.8.0" : "2.9.0-dev",
+  const build = live ? "All builds" : env === "Staging" ? "2.8.0" : "2.9.0-dev",
     rate = checks.length ? ((100 * passed) / checks.length).toFixed(1) : "—";
   const navigate = (s: Section) => {
     setSection(s);
@@ -331,21 +381,77 @@ export function Workspace() {
     window.scrollTo({ top: 0 });
   };
   const open = (r: Run) => setSheet({ type: "run", run: r });
-  function save(r: Run) {
+  async function save(r: Run) {
+    if (saving) return;
+    setSaving(true);
+    setNotice("");
     try {
-      let prev: Run[] = [];
-      const stored = JSON.parse(localStorage.getItem(storageKey) ?? "[]");
-      if (Array.isArray(stored)) prev = stored.filter(isRun);
-      const next = [r, ...prev];
-      localStorage.setItem(storageKey, JSON.stringify(next));
-      setManual(next);
-      setSheet({ type: "run", run: r });
-    } catch {
+      if (live) {
+        const saved = await saveManualRun(r);
+        setManual((previous) => [
+          saved,
+          ...previous.filter((item) => item.id !== saved.id),
+        ]);
+        setSheet({ type: "run", run: saved });
+      } else {
+        const stored = JSON.parse(localStorage.getItem(storageKey) ?? "[]");
+        const prev: Run[] = Array.isArray(stored) ? stored.filter(isRun) : [];
+        const next = [r, ...prev.filter((item) => item.id !== r.id)];
+        localStorage.setItem(storageKey, JSON.stringify(next));
+        setManual(next);
+        setSheet({ type: "run", run: r });
+      }
+    } catch (err) {
       setNotice(
-        "Browser storage is unavailable. The result could not be saved.",
+        err instanceof Error ? err.message : "The result could not be saved.",
       );
+    } finally {
+      setSaving(false);
     }
   }
+  async function recordCase(c: CaseSpec) {
+    if (saving) return;
+    setSaving(true);
+    setNotice("");
+    try {
+      if (live) {
+        const saved = await saveCase(c);
+        setBusinessCases((prev) => [
+          saved,
+          ...prev.filter((x) => x.id !== saved.id),
+        ]);
+      } else setBusinessCases(persistCase(c));
+      setModule(c.engine);
+      setSheet(null);
+    } catch (err) {
+      setNotice(
+        err instanceof Error ? err.message : "The case could not be saved.",
+      );
+    } finally {
+      setSaving(false);
+    }
+  }
+  if (mode === "loading" || mode === "offline")
+    return (
+      <main className="app">
+        <section className="panel">
+          <h1>BugNuke</h1>
+          <p role="status" className="hint">
+            {mode === "loading"
+              ? "Opening workspace…"
+              : "The workspace is unavailable. Check the API and database connection."}
+          </p>
+          {mode === "offline" && (
+            <button
+              className="secondary"
+              onClick={() => window.location.reload()}
+            >
+              Reconnect
+            </button>
+          )}
+        </section>
+      </main>
+    );
   const nav = (
     <>
       <div className="nav-label">Workspace</div>
@@ -446,13 +552,17 @@ export function Workspace() {
             </div>
             <button
               className="primary"
-              onClick={() =>
+              onClick={() => {
+                if (live && section !== "Test library") {
+                  navigate("Test library");
+                  return;
+                }
                 setSheet(
                   section === "Test library"
                     ? { type: "author" }
                     : { type: "new" },
-                )
-              }
+                );
+              }}
             >
               <Plus size={16} />
               {section === "Test library" ? "Create case" : "New run"}
@@ -476,7 +586,7 @@ export function Workspace() {
                     <div className="hero-foot">
                       <span className="build-pill">
                         <Layers3 size={13} />
-                        Build {build}
+                        {live ? build : "Build " + build}
                       </span>
                       <span>
                         {passed} of {checks.length} checks
@@ -543,7 +653,11 @@ export function Workspace() {
                     </button>
                   ))}
                   {!failures.length && (
-                    <p className="empty">All recorded checks passed.</p>
+                    <p className="empty">
+                      {runs.length
+                        ? "All recorded checks passed."
+                        : "No checks recorded yet."}
+                    </p>
                   )}
                 </section>
               </div>
@@ -571,6 +685,15 @@ export function Workspace() {
                 />
               ) : (
                 <div className="library">
+                  {live &&
+                    !businessCases.some(
+                      (c) => module === "All" || module === c.engine,
+                    ) && (
+                      <p className="hint">
+                        Create a business case and approve its expected outcome
+                        to record a run.
+                      </p>
+                    )}
                   {businessCases
                     .filter((c) => module === "All" || module === c.engine)
                     .map((c) => (
@@ -605,28 +728,29 @@ export function Workspace() {
                         <ChevronRight size={16} />
                       </button>
                     ))}
-                  {engines
-                    .filter((e) => module === "All" || module === e)
-                    .flatMap((m) =>
-                      suites[m].map((n) => (
-                        <button
-                          className="suite"
-                          key={n}
-                          onClick={() =>
-                            setSheet({ type: "new", engine: m, suite: n })
-                          }
-                        >
-                          <EngineIcon engine={m} />
-                          <span>
-                            <b>{n}</b>
-                            <small>
-                              {m} · {engineInfo[m].tool}
-                            </small>
-                          </span>
-                          <Play size={16} />
-                        </button>
-                      )),
-                    )}
+                  {!live &&
+                    engines
+                      .filter((e) => module === "All" || module === e)
+                      .flatMap((m) =>
+                        suites[m].map((n) => (
+                          <button
+                            className="suite"
+                            key={n}
+                            onClick={() =>
+                              setSheet({ type: "new", engine: m, suite: n })
+                            }
+                          >
+                            <EngineIcon engine={m} />
+                            <span>
+                              <b>{n}</b>
+                              <small>
+                                {m} · {engineInfo[m].tool}
+                              </small>
+                            </span>
+                            <Play size={16} />
+                          </button>
+                        )),
+                      )}
                 </div>
               )}
             </section>
@@ -729,15 +853,15 @@ export function Workspace() {
           <footer>
             <span>
               <span className="footer-dot" />
-              Demo workspace
+              {live ? "Local development workspace" : "Demo workspace"}
             </span>
             <span>
-              Build {build} <i /> {env}
+              {live ? build : "Build " + build} <i /> {env}
             </span>
           </footer>
         </main>
       </div>
-      {notice && (
+      {notice && !sheet && (
         <div className="notice" role="alert">
           {notice}
           <button
@@ -760,26 +884,31 @@ export function Workspace() {
                   ? "Search runs"
                   : sheet.run.name
           }
-          close={() => setSheet(null)}
+          close={() => {
+            if (!saving) {
+              setNotice("");
+              setSheet(null);
+            }
+          }}
         >
-          {sheet.type === "author" && (
-            <CaseAuthor
-              existing={sheet.existing}
-              engine={module === "All" ? "Web UI" : module}
-              save={(c) => {
-                try {
-                  setBusinessCases(persistCase(c));
-                  setModule(c.engine);
-                  setSheet(null);
-                } catch {
-                  setNotice("Could not save this case in browser storage.");
-                }
-              }}
-            />
-          )}
-          {sheet.type === "new" && (
-            <ManualForm initial={sheet} environment={env} save={save} />
-          )}
+          {notice && <p role="alert">{notice}</p>}
+          <fieldset className="editor-fields" disabled={saving}>
+            {sheet.type === "author" && (
+              <CaseAuthor
+                existing={sheet.existing}
+                engine={module === "All" ? "Web UI" : module}
+                save={recordCase}
+              />
+            )}
+            {sheet.type === "new" && (
+              <ManualForm
+                live={live}
+                initial={sheet}
+                environment={env}
+                save={save}
+              />
+            )}
+          </fieldset>
           {sheet.type === "search" && (
             <>
               <input

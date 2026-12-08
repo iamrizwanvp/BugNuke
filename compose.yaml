@@ -1,0 +1,28 @@
+services:
+  db:
+    image: postgres:18
+    environment:
+      POSTGRES_USER: bugnuke
+      POSTGRES_DB: bugnuke
+      POSTGRES_PASSWORD: ${BUGNUKE_DB_PASSWORD:?Set BUGNUKE_DB_PASSWORD in your shell}
+    volumes:
+      - workspace_db:/var/lib/postgresql
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U bugnuke -d bugnuke"]
+      interval: 3s
+      timeout: 3s
+      retries: 20
+  workspace:
+    build: .
+    ports:
+      - "127.0.0.1:8000:8000"
+    environment:
+      PGUSER: bugnuke
+      PGDATABASE: bugnuke
+      PGPASSWORD: ${BUGNUKE_DB_PASSWORD:?Set BUGNUKE_DB_PASSWORD in your shell}
+      BUGNUKE_DATABASE_URL: postgresql+psycopg://db/bugnuke
+    depends_on:
+      db:
+        condition: service_healthy
+volumes:
+  workspace_db:

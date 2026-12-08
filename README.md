@@ -1,23 +1,44 @@
 # BugNuke
 
-BugNuke is a QA workspace for web, Android, API and performance testing. The first frontend milestone puts release health, test cases, recent runs and failed checks in one responsive dashboard.
+BugNuke is a QA workspace for web, Android, API and performance testing. This first server-backed milestone supports one local ERP project. It stores business-rule cases, approvals and manual results in PostgreSQL and serves the Next.js dashboard through FastAPI.
 
-## Run locally
+## Start the local workspace
 
-Use Node.js 22.12 or newer. From the repository root:
+With Docker Compose installed, set a local database password and run these commands from the repository root:
 
 ```sh
-cd frontend
-npm ci
-npm run dev
+export BUGNUKE_DB_PASSWORD="$(openssl rand -hex 24)"
+docker compose up --build
 ```
 
-Open http://localhost:3000. To build and serve the static version, run `npm run build` and `npm start` from `frontend/`.
+Open http://localhost:8000. Keep the same password for subsequent starts with the same volume. The database uses a named volume and the application listens on the host's loopback interface. This milestone is for a trusted local developer. Multi-user authentication, AI generation and automated engine dispatch are future work.
 
-## Frontend scope
+## Record a real result
 
-The starter uses Next.js, TypeScript, self-hosted Inter and Lucide icons. Its glass panels, side navigation, pill controls and animated orbital visualization use CSS instead of photographic backgrounds. The layout adapts to narrow screens and respects the system's reduced-motion preference.
+1. Open **Test library → Create case**. Enter your own rule and source, or use the explicitly labelled sample purchasing policy. Save a draft when the expected outcome needs clarification.
+2. Reopen the draft, resolve the question and confirm the expected outcome to approve the case.
+3. Open the approved case, identify the ERP build under test, and record what you observed and whether it passed.
+4. Reopen the result in **Test runs**. It retains the approved rule, source, expected value and observation even after later case revisions or a server restart.
 
-The dashboard contains synthetic runs in two environments. Inspect expected and observed values, filter the test library by engine, record manual checks and export a JSON report. Manual results and motion preferences live in browser storage. Live runner dispatch, authentication and AI require the future backend.
+The server workspace starts empty. Existing browser-only demo data belongs to the standalone preview.
 
-In Test library, **Create case** opens rule-based authoring. The local examples cover a purchase above the approval limit, the exact boundary and a discount with an unresolved policy question. Save a draft, confirm the source, approve the case and record a manual result against the approved expectation. Example policies are synthetic.
+## Run without containers
+
+Use Python 3.12, Node.js 22.12 or newer, and an empty PostgreSQL database owned by your local development user. Set `BUGNUKE_DATABASE_URL` to its SQLAlchemy connection URL, for example `postgresql+psycopg://localhost/bugnuke`. From the repository root:
+
+```sh
+python -m venv .venv
+. .venv/bin/activate
+python -m pip install -r backend/requirements.txt
+(cd frontend && npm ci && npm run build)
+alembic -c backend/alembic.ini upgrade head
+uvicorn backend.app:app --host 127.0.0.1 --port 8000
+```
+
+The local API documentation is at http://localhost:8000/docs. Use `GET /api/v1/workspace` to read the case heads and runs, `PUT /api/v1/cases/{uuid}` to save a revision, and `PUT /api/v1/manual-runs/{uuid}` to record a result. The API validates approval, rejects stale edits and binds a result to a stored approved revision. Replaying an identical submission preserves its identity.
+
+## Frontend demo
+
+For the browser-only demo, run `npm ci` and `npm run dev` in `frontend/`, then open http://localhost:3000. This mode uses synthetic runs, local case and result storage, the same glass dashboard and a reduced-motion option.
+
+To run the revision-history regression check, point `BUGNUKE_DATABASE_URL` at a disposable, migrated database and run `BUGNUKE_TEST_DB=1 python -m unittest discover -s backend/tests`.
