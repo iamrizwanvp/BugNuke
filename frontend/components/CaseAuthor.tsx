@@ -98,6 +98,7 @@ export function CaseAuthor({
           {label}
           {["rule", "given", "when", "then", "question"].includes(key) ? (
             <textarea
+                aria-label={label}
               rows={2}
               maxLength={600}
               value={draft[key]}
