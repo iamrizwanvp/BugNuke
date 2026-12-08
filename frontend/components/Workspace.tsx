@@ -1,0 +1,755 @@
+"use client";
+import {
+  useEffect,
+  useRef,
+  useState,
+  type FormEvent,
+  type ReactNode,
+} from "react";
+import {
+  Activity,
+  Box,
+  Braces,
+  Bug,
+  Check,
+  CheckCircle2,
+  ChevronDown,
+  ChevronRight,
+  CircleAlert,
+  FileText,
+  Gauge,
+  Layers3,
+  LayoutGrid,
+  Menu,
+  Monitor,
+  Orbit,
+  Play,
+  Plus,
+  Search,
+  Settings2,
+  Smartphone,
+  X,
+} from "lucide-react";
+import {
+  engines,
+  fixtures,
+  isRun,
+  suites,
+  type Engine,
+  type Environment,
+  type Run,
+} from "../lib/workspace";
+
+const engineInfo = {
+  "Web UI": { icon: Monitor, tool: "Playwright", shade: "blue" },
+  "Mobile App": { icon: Smartphone, tool: "Appium", shade: "orchid" },
+  API: { icon: Braces, tool: "HTTP assertions", shade: "mint" },
+  Performance: { icon: Gauge, tool: "JMeter", shade: "amber" },
+};
+const sections = [
+  { name: "Overview", icon: LayoutGrid },
+  { name: "Test runs", icon: Activity },
+  { name: "Test library", icon: Layers3 },
+  { name: "Defects", icon: Bug },
+  { name: "Reports", icon: FileText },
+] as const;
+type Section = (typeof sections)[number]["name"] | "Settings";
+type Sheet =
+  | { type: "run"; run: Run }
+  | { type: "new"; suite?: string; engine?: Engine }
+  | { type: "search" }
+  | null;
+const seed = fixtures();
+const storageKey = "bugnuke:manual-runs:v1";
+const isPassing = (r: Run) => r.checks.every((c) => c.passed);
+const formatTime = (value: string) =>
+  new Intl.DateTimeFormat("en", {
+    hour: "2-digit",
+    minute: "2-digit",
+    hour12: false,
+    timeZone: "UTC",
+  }).format(new Date(value));
+function EngineIcon({ engine }: { engine: Engine }) {
+  const e = engineInfo[engine];
+  return (
+    <span className={"symbol " + e.shade}>
+      <e.icon size={20} />
+    </span>
+  );
+}
+function Dialog({
+  title,
+  close,
+  children,
+}: {
+  title: string;
+  close: () => void;
+  children: ReactNode;
+}) {
+  const ref = useRef<HTMLDialogElement>(null);
+  useEffect(() => {
+    const el = ref.current;
+    el?.showModal();
+    return () => el?.close();
+  }, []);
+  return (
+    <dialog
+      ref={ref}
+      onCancel={close}
+      onClick={(e) => {
+        if (e.target === ref.current) close();
+      }}
+      aria-labelledby="dialog-title"
+    >
+      <div className="dialog-inner">
+        <header>
+          <h2 id="dialog-title">{title}</h2>
+          <button className="icon" aria-label="Close dialog" onClick={close}>
+            <X />
+          </button>
+        </header>
+        {children}
+      </div>
+    </dialog>
+  );
+}
+function Sculpture() {
+  return (
+    <div className="sculpture" aria-hidden="true">
+      <div className="halo" />
+      <div className="orbit-body">
+        {Array.from({ length: 32 }, (_, i) => (
+          <i
+            key={i}
+            style={{
+              transform:
+                "rotate(" +
+                (-42 + i * 1.9) +
+                "deg) translate(" +
+                Math.sin((i / 31) * Math.PI) * 9 +
+                "px," +
+                (i * 0.45 - 8) +
+                "px)",
+              opacity: 0.74 + i * 0.006,
+            }}
+          />
+        ))}
+      </div>
+      <span className="satellite one" />
+      <span className="satellite two" />
+    </div>
+  );
+}
+function RunRows({ runs, open }: { runs: Run[]; open: (r: Run) => void }) {
+  return (
+    <div className="run-rows">
+      {runs.map((r) => (
+        <button className="run-row" key={r.id} onClick={() => open(r)}>
+          <EngineIcon engine={r.engine} />
+          <span className="run-name">
+            <b>{r.name}</b>
+            <small>
+              {r.id} <span>·</span> {r.engine}
+            </small>
+          </span>
+          <span className={"status " + (isPassing(r) ? "passed" : "failed")}>
+            <i />
+            {isPassing(r) ? "Passed" : "Failed"}
+          </span>
+          <time dateTime={r.time}>{formatTime(r.time)}</time>
+          <ChevronRight className="row-end" size={15} />
+        </button>
+      ))}
+      {!runs.length && <p className="empty">No runs match this selection.</p>}
+    </div>
+  );
+}
+function ManualForm({
+  environment,
+  initial,
+  save,
+}: {
+  environment: Environment;
+  initial: { suite?: string; engine?: Engine };
+  save: (r: Run) => void;
+}) {
+  const [engine, setEngine] = useState<Engine>(initial.engine ?? "Web UI");
+  const [name, setName] = useState(initial.suite ?? suites[engine][0]);
+  function submit(e: FormEvent<HTMLFormElement>) {
+    e.preventDefault();
+    const data = new FormData(e.currentTarget);
+    const expected = String(data.get("expected")).trim(),
+      actual = String(data.get("actual")).trim();
+    if (!expected || !actual) return;
+    save({
+      id: "MAN-" + crypto.randomUUID(),
+      name,
+      engine,
+      environment,
+      build: environment === "Staging" ? "2.8.0" : "2.9.0-dev",
+      time: new Date().toISOString(),
+      checks: [
+        {
+          name: "Manual verification",
+          expected,
+          actual,
+          passed: data.get("verdict") === "Passed",
+        },
+      ],
+    });
+  }
+  return (
+    <form onSubmit={submit}>
+      <p className="hint">
+        Record a manual check in {environment}. Results are saved in this
+        browser.
+      </p>
+      <label>
+        Module
+        <select
+          value={engine}
+          onChange={(e) => {
+            const m = e.target.value as Engine;
+            setEngine(m);
+            setName(suites[m][0]);
+          }}
+        >
+          {engines.map((m) => (
+            <option key={m}>{m}</option>
+          ))}
+        </select>
+      </label>
+      <label>
+        Test case
+        <select value={name} onChange={(e) => setName(e.target.value)}>
+          {suites[engine].map((n) => (
+            <option key={n}>{n}</option>
+          ))}
+        </select>
+      </label>
+      <label>
+        Expected result
+        <input
+          name="expected"
+          required
+          maxLength={300}
+          pattern=".*\S.*"
+          placeholder="What should happen?"
+        />
+      </label>
+      <label>
+        Observed result
+        <input
+          name="actual"
+          required
+          maxLength={300}
+          pattern=".*\S.*"
+          placeholder="What did you observe?"
+        />
+      </label>
+      <label>
+        Outcome
+        <select name="verdict">
+          <option>Passed</option>
+          <option>Failed</option>
+        </select>
+      </label>
+      <button className="primary" type="submit">
+        <Check size={16} />
+        Save result
+      </button>
+    </form>
+  );
+}
+export function Workspace() {
+  const [section, setSection] = useState<Section>("Overview"),
+    [env, setEnv] = useState<Environment>("Staging"),
+    [sheet, setSheet] = useState<Sheet>(null),
+    [menu, setMenu] = useState(false),
+    [module, setModule] = useState<Engine | "All">("All"),
+    [search, setSearch] = useState(""),
+    [manual, setManual] = useState<Run[]>([]),
+    [motion, setMotion] = useState(true),
+    [notice, setNotice] = useState("");
+  useEffect(() => {
+    try {
+      const raw = JSON.parse(localStorage.getItem(storageKey) ?? "[]");
+      if (Array.isArray(raw)) setManual(raw.filter(isRun));
+      setMotion(localStorage.getItem("bugnuke:motion") !== "off");
+    } catch {
+      setNotice("Saved preferences could not be loaded.");
+    }
+  }, []);
+  useEffect(() => {
+    function key(e: KeyboardEvent) {
+      if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === "k") {
+        e.preventDefault();
+        setSearch("");
+        setSheet({ type: "search" });
+      }
+      if (e.key === "Escape") setMenu(false);
+    }
+    window.addEventListener("keydown", key);
+    return () => window.removeEventListener("keydown", key);
+  }, []);
+  const runs = [...manual, ...seed]
+      .filter((r) => r.environment === env)
+      .sort((a, b) => b.time.localeCompare(a.time)),
+    checks = runs.flatMap((r) => r.checks),
+    passed = checks.filter((c) => c.passed).length,
+    failures = runs.filter((r) => !isPassing(r));
+  const build = env === "Staging" ? "2.8.0" : "2.9.0-dev",
+    rate = checks.length ? ((100 * passed) / checks.length).toFixed(1) : "—";
+  const navigate = (s: Section) => {
+    setSection(s);
+    setMenu(false);
+    setModule("All");
+    window.scrollTo({ top: 0 });
+  };
+  const open = (r: Run) => setSheet({ type: "run", run: r });
+  function save(r: Run) {
+    try {
+      let prev: Run[] = [];
+      const stored = JSON.parse(localStorage.getItem(storageKey) ?? "[]");
+      if (Array.isArray(stored)) prev = stored.filter(isRun);
+      const next = [r, ...prev];
+      localStorage.setItem(storageKey, JSON.stringify(next));
+      setManual(next);
+      setSheet({ type: "run", run: r });
+    } catch {
+      setNotice(
+        "Browser storage is unavailable. The result could not be saved.",
+      );
+    }
+  }
+  const nav = (
+    <>
+      <div className="nav-label">Workspace</div>
+      {sections.map((s) => (
+        <button
+          className={"nav-item " + (s.name === section ? "active" : "")}
+          key={s.name}
+          onClick={() => navigate(s.name)}
+          aria-current={s.name === section ? "page" : undefined}
+        >
+          <s.icon size={19} />
+          {s.name}
+          {s.name === "Defects" && failures.length > 0 && (
+            <span className="count">{failures.length}</span>
+          )}
+        </button>
+      ))}
+      <div className="nav-base">
+        <button
+          className={"nav-item " + (section === "Settings" ? "active" : "")}
+          onClick={() => navigate("Settings")}
+        >
+          <Settings2 size={19} />
+          Settings
+        </button>
+        <div className="profile">
+          <span>AP</span>
+          <div>
+            <b>Aparna</b>
+            <small>QA workspace</small>
+          </div>
+        </div>
+      </div>
+    </>
+  );
+  const title = section === "Overview" ? "Workspace overview" : section;
+  return (
+    <div className={"app " + (!motion ? "still" : "")}>
+      <a className="skip" href="#main">
+        Skip to content
+      </a>
+      <header className="topbar">
+        <div className="brand">
+          <div className="brand-icon">
+            <Orbit size={25} />
+          </div>
+          BugNuke
+        </div>
+        <span className="top-separator" />
+        <div className="project">
+          <Box size={16} /> ERP workspace
+        </div>
+        <div className="top-actions">
+          <button
+            className="search-button"
+            onClick={() => {
+              setSearch("");
+              setSheet({ type: "search" });
+            }}
+            aria-label="Search runs"
+          >
+            <Search size={16} />
+            <span>Search runs</span>
+            <kbd>⌘ K</kbd>
+          </button>
+          <div className="env">
+            <i />
+            <select
+              aria-label="Environment"
+              value={env}
+              onChange={(e) => setEnv(e.target.value as Environment)}
+            >
+              <option>Staging</option>
+              <option>Sandbox</option>
+            </select>
+            <ChevronDown size={13} />
+          </div>
+          <button
+            className="icon menu-toggle"
+            aria-label="Open navigation"
+            aria-expanded={menu}
+            onClick={() => setMenu(!menu)}
+          >
+            {menu ? <X /> : <Menu />}
+          </button>
+        </div>
+      </header>
+      <div className="shell">
+        <aside className="sidebar">{nav}</aside>
+        {menu && <nav className="mobile-nav">{nav}</nav>}
+        <main id="main">
+          <div className="page-heading">
+            <div>
+              <div className="crumb">
+                Workspace <ChevronRight size={12} /> {section}
+              </div>
+              <h1>{title}</h1>
+            </div>
+            <button
+              className="primary"
+              onClick={() => setSheet({ type: "new" })}
+            >
+              <Plus size={16} />
+              New run
+            </button>
+          </div>
+          {section === "Overview" && (
+            <>
+              <div className="upper-grid">
+                <section className="hero">
+                  <Sculpture />
+                  <div className="hero-content">
+                    <div className="hero-label">
+                      <Activity size={17} />
+                      Release health
+                    </div>
+                    <div className="hero-value">
+                      {rate}
+                      <span>%</span>
+                    </div>
+                    <div className="hero-caption">Checks passing</div>
+                    <div className="hero-foot">
+                      <span className="build-pill">
+                        <Layers3 size={13} />
+                        Build {build}
+                      </span>
+                      <span>
+                        {passed} of {checks.length} checks
+                      </span>
+                    </div>
+                  </div>
+                </section>
+                <section className="panel modules">
+                  <div className="panel-title">
+                    <h2>Testing modules</h2>
+                    <span className="panel-icon">
+                      <LayoutGrid size={17} />
+                    </span>
+                  </div>
+                  {engines.map((m) => (
+                    <button
+                      className="module-row"
+                      key={m}
+                      onClick={() => {
+                        navigate("Test library");
+                        setModule(m);
+                      }}
+                    >
+                      <EngineIcon engine={m} />
+                      <span>
+                        <b>{m}</b>
+                        <small>{engineInfo[m].tool}</small>
+                      </span>
+                      <ChevronRight size={16} />
+                    </button>
+                  ))}
+                </section>
+              </div>
+              <div className="lower-grid">
+                <section className="panel recent">
+                  <div className="panel-title">
+                    <h2>Recent runs</h2>
+                    <button
+                      className="text-link"
+                      onClick={() => navigate("Test runs")}
+                    >
+                      View all <ChevronRight size={14} />
+                    </button>
+                  </div>
+                  <RunRows runs={runs.slice(0, 4)} open={open} />
+                </section>
+                <section className="panel attention">
+                  <div className="panel-title">
+                    <h2>Needs attention</h2>
+                    <span className="count">{failures.length}</span>
+                  </div>
+                  {failures.slice(0, 3).map((r) => (
+                    <button
+                      className="issue"
+                      key={r.id}
+                      onClick={() => open(r)}
+                    >
+                      <span className="issue-dot" />
+                      <span>
+                        <b>{r.name}</b>
+                        <small>{r.checks.find((c) => !c.passed)?.name}</small>
+                      </span>
+                      <ChevronRight size={15} />
+                    </button>
+                  ))}
+                  {!failures.length && (
+                    <p className="empty">All recorded checks passed.</p>
+                  )}
+                </section>
+              </div>
+            </>
+          )}
+          {(section === "Test runs" || section === "Test library") && (
+            <section className="panel full">
+              <div className="tabs" aria-label="Filter by module">
+                {(["All", ...engines] as const).map((m) => (
+                  <button
+                    aria-pressed={module === m}
+                    key={m}
+                    onClick={() => setModule(m)}
+                  >
+                    {m}
+                  </button>
+                ))}
+              </div>
+              {section === "Test runs" ? (
+                <RunRows
+                  runs={runs.filter(
+                    (r) => module === "All" || r.engine === module,
+                  )}
+                  open={open}
+                />
+              ) : (
+                <div className="library">
+                  {engines
+                    .filter((e) => module === "All" || module === e)
+                    .flatMap((m) =>
+                      suites[m].map((n) => (
+                        <button
+                          className="suite"
+                          key={n}
+                          onClick={() =>
+                            setSheet({ type: "new", engine: m, suite: n })
+                          }
+                        >
+                          <EngineIcon engine={m} />
+                          <span>
+                            <b>{n}</b>
+                            <small>
+                              {m} · {engineInfo[m].tool}
+                            </small>
+                          </span>
+                          <Play size={16} />
+                        </button>
+                      )),
+                    )}
+                </div>
+              )}
+            </section>
+          )}
+          {section === "Defects" && (
+            <section className="panel full">
+              <h2>Failures to investigate</h2>
+              <p className="hint">
+                Open a failed run to compare its expected and observed results.
+              </p>
+              <RunRows runs={failures} open={open} />
+            </section>
+          )}
+          {section === "Reports" && (
+            <section className="panel full">
+              <h2>Release report · {build}</h2>
+              <p className="hint">
+                {env} · {runs.length} runs · {passed} of {checks.length} checks
+                passed
+              </p>
+              {engines.map((m) => {
+                const group = runs.filter((r) => r.engine === m);
+                return (
+                  <div className="report-line" key={m}>
+                    <EngineIcon engine={m} />
+                    <b>{m}</b>
+                    <span>
+                      {group.filter(isPassing).length} of {group.length} runs
+                      passed
+                    </span>
+                  </div>
+                );
+              })}
+              <button
+                className="secondary"
+                onClick={() => {
+                  const url = URL.createObjectURL(
+                    new Blob(
+                      [
+                        JSON.stringify(
+                          {
+                            project: "ERP",
+                            environment: env,
+                            build,
+                            generatedAt: new Date().toISOString(),
+                            runs,
+                          },
+                          null,
+                          2,
+                        ),
+                      ],
+                      { type: "application/json" },
+                    ),
+                  );
+                  const a = document.createElement("a");
+                  a.href = url;
+                  a.download = "BugNuke-" + env + "-report.json";
+                  a.click();
+                  setTimeout(() => URL.revokeObjectURL(url), 1000);
+                }}
+              >
+                <FileText size={16} />
+                Export report
+              </button>
+            </section>
+          )}
+          {section === "Settings" && (
+            <section className="panel full">
+              <h2>Workspace preferences</h2>
+              <div className="setting">
+                <div>
+                  <b>Interface motion</b>
+                  <small>
+                    Animate the release health visual and panel transitions.
+                  </small>
+                </div>
+                <button
+                  className="secondary"
+                  aria-pressed={motion}
+                  onClick={() => {
+                    setMotion(!motion);
+                    try {
+                      localStorage.setItem(
+                        "bugnuke:motion",
+                        motion ? "off" : "on",
+                      );
+                    } catch {
+                      setNotice("Preference applies to this visit only.");
+                    }
+                  }}
+                >
+                  {motion ? "Enabled" : "Disabled"}
+                </button>
+              </div>
+              <p className="hint">
+                Your device’s reduced-motion preference takes priority.
+              </p>
+            </section>
+          )}
+          <footer>
+            <span>
+              <span className="footer-dot" />
+              Demo workspace
+            </span>
+            <span>
+              Build {build} <i /> {env}
+            </span>
+          </footer>
+        </main>
+      </div>
+      {notice && (
+        <div className="notice" role="alert">
+          {notice}
+          <button
+            className="icon"
+            onClick={() => setNotice("")}
+            aria-label="Dismiss message"
+          >
+            <X size={15} />
+          </button>
+        </div>
+      )}
+      {sheet && (
+        <Dialog
+          title={
+            sheet.type === "new"
+              ? "New manual run"
+              : sheet.type === "search"
+                ? "Search runs"
+                : sheet.run.name
+          }
+          close={() => setSheet(null)}
+        >
+          {sheet.type === "new" && (
+            <ManualForm initial={sheet} environment={env} save={save} />
+          )}
+          {sheet.type === "search" && (
+            <>
+              <input
+                autoFocus
+                className="search-input"
+                placeholder="Search by case, module or run ID"
+                aria-label="Search by case, module or run ID"
+                value={search}
+                onChange={(e) => setSearch(e.target.value)}
+              />
+              <RunRows
+                runs={runs.filter((r) =>
+                  (r.name + " " + r.engine + " " + r.id)
+                    .toLowerCase()
+                    .includes(search.toLowerCase()),
+                )}
+                open={open}
+              />
+            </>
+          )}
+          {sheet.type === "run" && (
+            <>
+              <p className="hint">
+                {sheet.run.engine} · {sheet.run.environment} · Build{" "}
+                {sheet.run.build}
+              </p>
+              <div className="check-list">
+                {sheet.run.checks.map((c, i) => (
+                  <div className="check-item" key={i}>
+                    {c.passed ? (
+                      <CheckCircle2 className="good" size={18} />
+                    ) : (
+                      <CircleAlert className="bad" size={18} />
+                    )}
+                    <div>
+                      <b>
+                        {c.name} · {c.passed ? "Passed" : "Failed"}
+                      </b>
+                      <small>Expected: {c.expected}</small>
+                      <small>Observed: {c.actual}</small>
+                    </div>
+                  </div>
+                ))}
+              </div>
+              <p className="hint break">
+                {sheet.run.id} · {new Date(sheet.run.time).toLocaleString()}
+              </p>
+            </>
+          )}
+        </Dialog>
+      )}
+    </div>
+  );
+}
