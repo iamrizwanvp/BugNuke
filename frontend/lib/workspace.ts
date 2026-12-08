@@ -1,3 +1,4 @@
+import type { CaseSpec } from "./business-cases";
 export const engines = ["Web UI", "Mobile App", "API", "Performance"] as const;
 export type Engine = (typeof engines)[number];
 export type Environment = "Staging" | "Sandbox";
@@ -15,6 +16,7 @@ export type Run = {
   build: string;
   time: string;
   checks: Check[];
+  businessCase?: CaseSpec;
 };
 export const suites: Record<Engine, string[]> = {
   "Web UI": ["Checkout regression", "Invoice approval"],

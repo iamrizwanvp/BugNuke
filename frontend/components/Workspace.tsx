@@ -40,6 +40,9 @@ import {
   type Run,
 } from "../lib/workspace";
 
+import { CaseAuthor } from "./CaseAuthor";
+import { readCases, persistCase, type CaseSpec } from "../lib/business-cases";
+
 const engineInfo = {
   "Web UI": { icon: Monitor, tool: "Playwright", shade: "blue" },
   "Mobile App": { icon: Smartphone, tool: "Appium", shade: "orchid" },
@@ -56,7 +59,8 @@ const sections = [
 type Section = (typeof sections)[number]["name"] | "Settings";
 type Sheet =
   | { type: "run"; run: Run }
-  | { type: "new"; suite?: string; engine?: Engine }
+  | { type: "new"; suite?: string; engine?: Engine; spec?: CaseSpec }
+  | { type: "author"; existing?: CaseSpec }
   | { type: "search" }
   | null;
 const seed = fixtures();
@@ -170,7 +174,7 @@ function ManualForm({
   save,
 }: {
   environment: Environment;
-  initial: { suite?: string; engine?: Engine };
+  initial: { suite?: string; engine?: Engine; spec?: CaseSpec };
   save: (r: Run) => void;
 }) {
   const [engine, setEngine] = useState<Engine>(initial.engine ?? "Web UI");
@@ -188,9 +192,10 @@ function ManualForm({
       environment,
       build: environment === "Staging" ? "2.8.0" : "2.9.0-dev",
       time: new Date().toISOString(),
+      businessCase: initial.spec,
       checks: [
         {
-          name: "Manual verification",
+          name: initial.spec?.when ?? "Manual verification",
           expected,
           actual,
           passed: data.get("verdict") === "Passed",
@@ -207,6 +212,7 @@ function ManualForm({
       <label>
         Module
         <select
+          disabled={!!initial.spec}
           value={engine}
           onChange={(e) => {
             const m = e.target.value as Engine;
@@ -221,16 +227,32 @@ function ManualForm({
       </label>
       <label>
         Test case
-        <select value={name} onChange={(e) => setName(e.target.value)}>
-          {suites[engine].map((n) => (
+        <select
+          disabled={!!initial.spec}
+          value={name}
+          onChange={(e) => setName(e.target.value)}
+        >
+          {(initial.spec ? [initial.spec.title] : suites[engine]).map((n) => (
             <option key={n}>{n}</option>
           ))}
         </select>
       </label>
+      {initial.spec && (
+        <div className="case-context">
+          <b>{initial.spec.actor}</b>
+          <p>{initial.spec.given}</p>
+          <p>{initial.spec.when}</p>
+          <small>
+            {initial.spec.source} · {initial.spec.rule}
+          </small>
+        </div>
+      )}
       <label>
         Expected result
         <input
           name="expected"
+          defaultValue={initial.spec?.then}
+          readOnly={!!initial.spec}
           required
           maxLength={300}
           pattern=".*\S.*"
@@ -268,11 +290,13 @@ export function Workspace() {
     [menu, setMenu] = useState(false),
     [module, setModule] = useState<Engine | "All">("All"),
     [search, setSearch] = useState(""),
+    [businessCases, setBusinessCases] = useState<CaseSpec[]>([]),
     [manual, setManual] = useState<Run[]>([]),
     [motion, setMotion] = useState(true),
     [notice, setNotice] = useState("");
   useEffect(() => {
     try {
+      setBusinessCases(readCases());
       const raw = JSON.parse(localStorage.getItem(storageKey) ?? "[]");
       if (Array.isArray(raw)) setManual(raw.filter(isRun));
       setMotion(localStorage.getItem("bugnuke:motion") !== "off");
@@ -422,10 +446,16 @@ export function Workspace() {
             </div>
             <button
               className="primary"
-              onClick={() => setSheet({ type: "new" })}
+              onClick={() =>
+                setSheet(
+                  section === "Test library"
+                    ? { type: "author" }
+                    : { type: "new" },
+                )
+              }
             >
               <Plus size={16} />
-              New run
+              {section === "Test library" ? "Create case" : "New run"}
             </button>
           </div>
           {section === "Overview" && (
@@ -541,6 +571,40 @@ export function Workspace() {
                 />
               ) : (
                 <div className="library">
+                  {businessCases
+                    .filter((c) => module === "All" || module === c.engine)
+                    .map((c) => (
+                      <button
+                        className="suite"
+                        key={c.id}
+                        onClick={() =>
+                          setSheet(
+                            c.approved
+                              ? {
+                                  type: "new",
+                                  suite: c.title,
+                                  engine: c.engine,
+                                  spec: c,
+                                }
+                              : { type: "author", existing: c },
+                          )
+                        }
+                      >
+                        <EngineIcon engine={c.engine} />
+                        <span>
+                          <b>{c.title}</b>
+                          <small>
+                            {c.engine} ·{" "}
+                            {c.approved
+                              ? "Approved"
+                              : c.question.trim()
+                                ? "Needs clarification"
+                                : "Draft"}
+                          </small>
+                        </span>
+                        <ChevronRight size={16} />
+                      </button>
+                    ))}
                   {engines
                     .filter((e) => module === "All" || module === e)
                     .flatMap((m) =>
@@ -688,14 +752,31 @@ export function Workspace() {
       {sheet && (
         <Dialog
           title={
-            sheet.type === "new"
-              ? "New manual run"
-              : sheet.type === "search"
-                ? "Search runs"
-                : sheet.run.name
+            sheet.type === "author"
+              ? "Create a business case"
+              : sheet.type === "new"
+                ? "New manual run"
+                : sheet.type === "search"
+                  ? "Search runs"
+                  : sheet.run.name
           }
           close={() => setSheet(null)}
         >
+          {sheet.type === "author" && (
+            <CaseAuthor
+              existing={sheet.existing}
+              engine={module === "All" ? "Web UI" : module}
+              save={(c) => {
+                try {
+                  setBusinessCases(persistCase(c));
+                  setModule(c.engine);
+                  setSheet(null);
+                } catch {
+                  setNotice("Could not save this case in browser storage.");
+                }
+              }}
+            />
+          )}
           {sheet.type === "new" && (
             <ManualForm initial={sheet} environment={env} save={save} />
           )}
@@ -725,6 +806,13 @@ export function Workspace() {
                 {sheet.run.engine} · {sheet.run.environment} · Build{" "}
                 {sheet.run.build}
               </p>
+              {sheet.run.businessCase && (
+                <div className="case-context">
+                  <b>Business rule</b>
+                  <p>{sheet.run.businessCase.rule}</p>
+                  <small>{sheet.run.businessCase.source}</small>
+                </div>
+              )}
               <div className="check-list">
                 {sheet.run.checks.map((c, i) => (
                   <div className="check-item" key={i}>
