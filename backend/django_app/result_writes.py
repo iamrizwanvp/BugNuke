@@ -1,18 +1,23 @@
 """Record results, linked observations and retest claims in one transaction."""
 
-from datetime import datetime, timezone
+import secrets
+from datetime import datetime, timedelta, timezone
+from functools import partial
 
 from django.db import connection
 
+from backend.catalog import validate_case_references
 from backend.errors import HTTPException
 from backend.identity import digest, require_role
 from backend.memory import observation
-from backend.results import run_view, steps
+from backend.results import case_view, run_view, steps
 
+from .catalog_queries import resolve_revision
 from .identity_views import project_transaction
 from .models import (
     AuditEvent,
     CaseRevision,
+    DefectRevision,
     ManualResult,
     MemoryRevision,
     ProjectEnvironment,
@@ -29,6 +34,56 @@ def environment_revision(project_id, name):
         .values_list("revision", flat=True)
         .first()
     )
+
+
+def preview(project_id, run_id, data, principal):
+    with project_transaction(principal, *RESULT_ROLES):
+        run = ManualResult.objects.filter(project_id=project_id, id=run_id).first()
+        if run is None:
+            raise HTTPException(404, "Source run unavailable.")
+        revisions = CaseRevision.objects.filter(project_id=project_id, case_id=run.case_id)
+        previous = revisions.get(revision=run.revision)
+        head = revisions.order_by("-revision").first()
+        chosen = head if data.mode == "verify_fix" else previous
+        if not chosen.definition["approved"]:
+            raise HTTPException(409, "Approve the selected case revision before retesting.")
+        validate_case_references(chosen.definition, partial(resolve_revision, project_id))
+        if data.defect_id:
+            defect = (
+                DefectRevision.objects.filter(project_id=project_id, id=data.defect_id)
+                .order_by("-revision")
+                .values_list("definition", flat=True)
+                .first()
+            )
+            if not defect or defect["source_run_id"] != str(run_id):
+                raise HTTPException(422, "Choose a defect linked to this source run.")
+        manifest = {
+            "source_run_id": str(run_id),
+            "mode": data.mode,
+            "case_id": str(run.case_id),
+            "revision": chosen.revision,
+            "environment": data.environment,
+            "build": data.build.strip(),
+            "environment_revision": environment_revision(project_id, data.environment),
+            "defect_id": str(data.defect_id) if data.defect_id else None,
+            "case_head": head.revision,
+        }
+        token = secrets.token_urlsafe(32)
+        expires = datetime.now(timezone.utc) + timedelta(minutes=10)
+        RetestPreview.objects.create(
+            token_hash=digest(token),
+            project_id=project_id,
+            user_id=principal["user_id"],
+            manifest=manifest,
+            expires_at=expires,
+        )
+    return {
+        "token": token,
+        "expires_at": expires,
+        "manifest": manifest,
+        "previous_case": case_view(previous),
+        "selected_case": case_view(chosen),
+    }
 
 
 def consume(project_id, token, run_id, user_id, result=None):

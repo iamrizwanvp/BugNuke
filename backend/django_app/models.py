@@ -161,3 +161,16 @@ class RetestPreview(models.Model):
     class Meta:
         managed = False
         db_table = "retest_preview"
+
+
+class DefectRevision(models.Model):
+    pk = models.CompositePrimaryKey("project_id", "id", "revision")
+    project = models.ForeignKey(Project, on_delete=models.DO_NOTHING)
+    id = models.UUIDField()
+    revision = models.IntegerField()
+    definition = models.JSONField()
+    saved_at = models.DateTimeField(db_default=TransactionNow())
+
+    class Meta:
+        managed = False
+        db_table = "defect_revision"

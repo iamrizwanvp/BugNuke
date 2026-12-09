@@ -358,3 +358,7 @@ Memory proposals and reviews now write immutable revisions through Django ORM. T
 ### Django ORM manual result recording and linked observations
 
 Manual result recording and retest claims now use Django ORM. The result, linked observation, and audit event commit together with any preview claim. The existing run lock, pinned case checks, and replay rules remain in force. The workspace regression test verifies that a linked observation failure rolls back the result and audit entry and that the request can be retried. All 24 backend tests and the legacy upgrade witness passed.
+
+### Django ORM retest preview creation
+
+Retest previews now read and persist their manifests through Django ORM in the existing project-scoped transaction. Reproduction still selects the case revision used by the original run, while fix verification selects the latest approved case revision. The regression test verifies that the preview pins the current environment revision and that changing those settings invalidates the unclaimed preview. All 24 backend tests and the legacy upgrade witness passed.

@@ -102,6 +102,27 @@ class RetestTests(unittest.TestCase):
             ).status_code,
             409,
         )
+        environment = {"name": "Staging", "base_url": "https://first.example.invalid"}
+        self.assertEqual(client.put(path + "/environments", json=environment).status_code, 200)
+        preview_path = path + "/runs/" + rid + "/retest-preview"
+        outdated_environment = client.post(preview_path, json=body)
+        self.assertEqual(outdated_environment.status_code, 200, outdated_environment.text)
+        self.assertEqual(outdated_environment.json()["manifest"]["environment_revision"], 1)
+        self.assertEqual(
+            client.put(
+                path + "/environments",
+                json={**environment, "revision": 1, "base_url": "https://second.example.invalid"},
+            ).status_code,
+            200,
+        )
+        stale_start = client.post(
+            path + "/runs/" + rid + "/retest-start",
+            json={"preview_token": outdated_environment.json()["token"], "run_id": str(uuid4())},
+        )
+        self.assertEqual(stale_start.status_code, 409)
+        self.assertEqual(
+            stale_start.json()["detail"], "Environment settings changed. Review a new preview."
+        )
         reproduce = client.post(
             path + "/runs/" + rid + "/retest-preview",
             json={**body, "mode": "reproduce"},
@@ -127,7 +148,7 @@ class RetestTests(unittest.TestCase):
             409,
         )
         # A manual session may outlast the preview window after a valid start.
-        with patch("backend.retests.datetime") as clock:
+        with patch("backend.django_app.result_writes.datetime") as clock:
             clock.now.return_value = datetime.now(timezone.utc) + timedelta(hours=1)
             replayed = client.put(
                 path + "/manual-runs/" + replay_id,
