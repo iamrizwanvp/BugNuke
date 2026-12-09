@@ -29,7 +29,7 @@ The current cycle verifies Compose on a disposable GitHub Linux runner. The prod
 - [x] Detect an unwritable artifact directory and insufficient free space.
 - [x] Add a container verification job that persists a case, result and file, recreates containers and checks the retained bytes and revision.
 - [x] Check that a database outage fails readiness while liveness succeeds, then verify recovery.
-- [ ] Observe the container job succeeding on GitHub.
+- [x] Observe the container job succeeding on GitHub.
 - [ ] Record production storage sizing, backup destination, RPO/RTO and deployed-host results.
 
 Redis and Celery integration is assigned to Phase 4A alongside the background dispatch that uses them. The current manual-case path consumes PostgreSQL and filesystem storage. This changes the delivery order of those infrastructure components from the source foundation checklist.
@@ -89,3 +89,11 @@ Commands run from the repository root were frontend npm run build and npm run ty
 Implementation commit 27a98b0488c1b4cf9902b5def577db731f8e6128 was pushed and its remote SHA verified. The Verify BugNuke workflow succeeded against PostgreSQL 18 on GitHub. [Verification run](https://github.com/iamrizwanvp/BugNuke/actions/runs/48227354972)
 
 Phase 1A is complete. Phase 1B deployment checks remain open. GitHub emitted a warning that the action major versions use the deprecated Node 20 action runtime and were executed under Node 24. The application build and tests passed. Review action upgrades in the next maintenance change.
+
+### Phase 1B verification · 9 December 2026
+
+Implementation commit 38846068716a60856c213bd32ea495a4b3511b99 passed both foundation and containers jobs. [GitHub verification](https://github.com/iamrizwanvp/BugNuke/actions/runs/48228144750)
+
+Seven backend tests passed locally against a disposable PostgreSQL database. In GitHub, Compose built the actual application image and PostgreSQL 18 service, reached readiness, and executed scripts/verify_compose.py. The script wrote a case, a manual result and an artifact as the application's non-root user. It force-recreated both services, verified the exact historical result and artifact hash, stopped PostgreSQL, observed live=200 and ready=503, restarted PostgreSQL, and verified recovery with the result retained. Disposable CI volumes were removed afterward.
+
+Phase 1B container verification is complete. The deployment host, capacity measurements, backup destination and recovery objectives remain pilot-specific open items. Redis/Celery delivery moved to Phase 4A as recorded above.
