@@ -231,3 +231,18 @@ Sixteen local tests and the migration witness passed, covering out-of-order arri
 | 4A.2 | Durable admission, bounded single attempts, CLI fixture and event sequence implemented | Background dispatch/reconciliation and full protocol verification |
 | 4A.3 | Lost completion response recovery tested | Kill/restart, broker loss, retry generations and uncertain-write recovery |
 | 4B onward | Planned | Evidence sessions, engine adapters, AI, reporting and release qualification |
+
+## Django migration · approved stack change
+
+The user selected Django as the backend. Runner expansion pauses while the existing product migrates. Preserve the Next.js frontend, PostgreSQL records, historical revisions and API contracts. Existing Alembic schema ownership stays in place until an explicit Django ORM/migration ownership transfer is verified; do not run Django auth migrations over the legacy identity schema.
+
+| Loop | Deliverable | Status |
+|---|---|---|
+| D1 | Django ASGI host, dashboard entry and health endpoints, compatibility routing | Implemented; local checks passed; CI pending |
+| D2 | Django authentication, session and project APIs with existing role/CSRF contracts | Next |
+| D3 | Django case/catalog/memory/results/defects/evidence APIs and explicit schema ownership | Pending |
+| D4 | Django runner/dispatch APIs, remove FastAPI after contract parity | Pending |
+
+D1 adds Django 5.2 and a manage.py entry point. Container startup uses backend.django_app.asgi:application. Django handles the dashboard document and health endpoints. Existing business APIs and static assets remain on the temporary FastAPI compatibility application. This is the first migration slice, not a completed Django rewrite. The PostgreSQL schema and secret encryption key are unchanged. Django auth/session signing is not enabled; configure a private BUGNUKE_DJANGO_SECRET_KEY before those features are activated. Existing cookie authentication remains enforced by the compatibility API.
+
+Seventeen backend tests, the legacy schema upgrade witness and `python manage.py check` passed locally. Shared account fixtures now use the new ASGI entry point for the next verification run. CI runs the Django configuration check and the actual Compose workflow through the new host.

@@ -1,0 +1,46 @@
+import json
+from pathlib import Path
+from django.http import JsonResponse, HttpResponse
+from django.urls import path
+from django.views.decorators.http import require_safe
+from backend.health import ready as legacy_readiness
+
+
+@require_safe
+def live(request):
+    request.get_host()
+    return JsonResponse({"status": "alive"}, headers={"Cache-Control": "no-store"})
+
+
+@require_safe
+def ready(request):
+    result = legacy_readiness()
+    request.get_host()
+    return JsonResponse(
+        json.loads(result.body),
+        status=result.status_code,
+        headers={"Cache-Control": "no-store"},
+    )
+
+
+urlpatterns = [path("api/v1/health/live", live), path("api/v1/health/ready", ready)]
+
+
+@require_safe
+def index(request):
+    request.get_host()
+    page = Path(__file__).resolve().parents[2] / "frontend" / "out" / "index.html"
+    if not page.exists():
+        return JsonResponse(
+            {"detail": "Build the frontend with npm run build in frontend/."},
+            status=503,
+        )
+    return HttpResponse(
+        page.read_text().replace(
+            "<head>", '<head><meta name="bugnuke-api" content="/api/v1">', 1
+        ),
+        headers={"Cache-Control": "no-store"},
+    )
+
+
+urlpatterns.append(path("", index))
