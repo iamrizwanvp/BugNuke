@@ -1,0 +1,37 @@
+"""Django routes for the runner and job protocols."""
+
+from django.urls import path
+from backend import execution, leases, runners
+from .identity_views import endpoint
+
+urlpatterns = []
+PREFIX = "api/v1/projects/<uuid:project_id>/"
+
+
+def route(pattern, method, operation, model=None, *, runner=False, status=200):
+    @endpoint([method], model, authenticated=not runner, project=not runner, status=status)
+    def view(request, response, user, principal, data, **kwargs):
+        if model is not None:
+            kwargs["data"] = data
+        if runner:
+            kwargs["request"] = request
+        else:
+            kwargs["principal"] = principal
+        return operation(**kwargs)
+
+    urlpatterns.append(path(PREFIX + pattern, view))
+
+
+route("runners", "GET", runners.list_runners)
+route("runners/pair", "POST", runners.pair, runners.Pair, runner=True)
+route("runners/pairing-tokens", "POST", runners.pairing_token)
+route("runners/pairing-tokens/revoke", "POST", runners.revoke_pairing)
+route("runners/<uuid:runner_id>/revoke", "POST", runners.revoke)
+route("runners/<uuid:runner_id>/hello", "POST", runners.hello, runners.Hello, runner=True)
+route("runners/<uuid:runner_id>/claims", "POST", leases.claim, leases.Claim, runner=True)
+route("runners/<uuid:runner_id>/jobs/<uuid:job_id>/renew", "POST", leases.renew, leases.Lease, runner=True)
+route("runners/<uuid:runner_id>/jobs/<uuid:job_id>/complete", "POST", leases.complete, leases.Complete, runner=True)
+route("runners/<uuid:runner_id>/jobs/<uuid:job_id>/events", "POST", leases.event, leases.Event, runner=True)
+route("execution/jobs", "GET", execution.jobs)
+route("execution/jobs/<uuid:job_id>", "PUT", execution.submit, execution.Submit, status=202)
+route("execution/jobs/<uuid:job_id>/cancel", "POST", execution.cancel)

@@ -4,7 +4,7 @@ from unittest.mock import patch
 from datetime import datetime, timedelta, timezone
 from uuid import uuid4
 from fastapi.testclient import TestClient
-from backend.app import app
+from backend.django_app.asgi import application as app
 from support import account
 
 

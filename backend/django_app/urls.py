@@ -98,3 +98,7 @@ urlpatterns += [
 from .product_views import urlpatterns as product_patterns
 
 urlpatterns += product_patterns
+
+from .runner_views import urlpatterns as runner_patterns
+
+urlpatterns += runner_patterns
