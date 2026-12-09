@@ -290,3 +290,9 @@ Django system checks, the legacy upgrade witness, and all 19 backend tests passe
 Maintainers now save project environment revisions through Django ORM. The update holds the shared membership lock and the existing advisory lock for the project and environment, so concurrent edits to the same revision allow one writer. The revision and its audit event commit together under the restricted database role. Settings still encrypt new credentials, preserve them when omitted and clear them when explicitly requested.
 
 Django system checks, the legacy upgrade witness, and all 21 backend tests passed on disposable PostgreSQL 18. The added tests cover concurrent edits and rollback when audit insertion fails.
+
+### Django ORM session rotation and logout
+
+Django ORM now replaces a rotating session and revokes a signing-out session under the restricted PostgreSQL role. Rotation deletes the old session and inserts its replacement in one transaction, then sets the replacement cookie. Registration and sign-in share the same session fields and cookie settings.
+
+Django system checks, the legacy upgrade witness, and all 22 backend tests passed on disposable PostgreSQL 18. A concurrent rotation test verifies that one request receives a valid replacement and that the original cookie is rejected.

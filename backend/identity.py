@@ -127,18 +127,17 @@ def project_transaction(principal, *roles):
         yield conn
 
 
-def issue_session(conn, user_id, response, secure):
+def new_session(user_id):
     token, csrf = secrets.token_urlsafe(32), secrets.token_urlsafe(32)
-    conn.execute(
-        text("""INSERT INTO app_session(token_hash,user_id,csrf,expires_at)
-                VALUES (:token,:user,:csrf,:expires)"""),
-        {
-            "token": digest(token),
-            "user": user_id,
-            "csrf": csrf,
-            "expires": datetime.now(timezone.utc) + timedelta(hours=8),
-        },
-    )
+    return token, {
+        "token_hash": digest(token),
+        "user_id": user_id,
+        "csrf": csrf,
+        "expires_at": datetime.now(timezone.utc) + timedelta(hours=8),
+    }
+
+
+def set_session_cookie(response, token, secure):
     response.set_cookie(
         COOKIE,
         token,
@@ -149,7 +148,17 @@ def issue_session(conn, user_id, response, secure):
         path="/",
     )
     response.headers["Cache-Control"] = "no-store"
-    return csrf
+
+
+def issue_session(conn, user_id, response, secure):
+    token, fields = new_session(user_id)
+    conn.execute(
+        text("""INSERT INTO app_session(token_hash,user_id,csrf,expires_at)
+                VALUES (:token_hash,:user_id,:csrf,:expires_at)"""),
+        fields,
+    )
+    set_session_cookie(response, token, secure)
+    return fields["csrf"]
 
 
 def throttle(request, email):
@@ -253,31 +262,6 @@ def login(data: Credentials, request, response):
                 conn, user["id"], response, request.url.scheme == "https"
             )
         }
-
-
-def rotate(request, response, user):
-    with engine.begin() as conn:
-        old = conn.execute(
-            text("DELETE FROM app_session WHERE token_hash=:token RETURNING user_id"),
-            {"token": user["token_hash"]},
-        ).scalar_one_or_none()
-        if not old:
-            raise HTTPException(401, "Session already rotated. Sign in again.")
-        return {
-            "csrf": issue_session(
-                conn, user["user_id"], response, request.url.scheme == "https"
-            )
-        }
-
-
-def logout(response, user):
-    with engine.begin() as conn:
-        conn.execute(
-            text("DELETE FROM app_session WHERE token_hash=:token"),
-            {"token": user["token_hash"]},
-        )
-    response.delete_cookie(COOKIE, path="/")
-    return {"status": "signed_out"}
 
 
 def create_project(organization_id: UUID, data: Named, user):

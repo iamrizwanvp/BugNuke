@@ -195,12 +195,22 @@ def session(request, response, user, principal, data):
 
 @endpoint(["POST"])
 def rotate(request, response, user, principal, data):
-    return service.rotate(request, response, user)
+    with runtime_transaction():
+        deleted, _ = AppSession.objects.filter(token_hash=user["token_hash"]).delete()
+        if not deleted:
+            raise HTTPException(401, "Session already rotated. Sign in again.")
+        token, fields = service.new_session(user["user_id"])
+        AppSession.objects.create(**fields)
+    service.set_session_cookie(response, token, request.url.scheme == "https")
+    return {"csrf": fields["csrf"]}
 
 
 @endpoint(["POST"])
 def logout(request, response, user, principal, data):
-    return service.logout(response, user)
+    with runtime_transaction():
+        AppSession.objects.filter(token_hash=user["token_hash"]).delete()
+    response.delete_cookie(service.COOKIE, path="/")
+    return {"status": "signed_out"}
 
 
 @endpoint(["POST"], service.Named)

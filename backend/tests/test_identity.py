@@ -79,6 +79,28 @@ class IdentityTests(unittest.TestCase):
             self.assertEqual(response.status_code, 401)
             self.assertEqual(response.json(), {"detail": "Sign in to BugNuke."})
 
+    def test_concurrent_session_rotation_issues_one_replacement(self):
+        original, _, _ = account()
+        barrier = Barrier(2)
+
+        def rotate(_):
+            client = TestClient(app, base_url="http://localhost")
+            client.cookies.set(COOKIE, original.cookies.get(COOKIE), domain="localhost.local")
+            client.headers["x-csrf-token"] = original.headers["x-csrf-token"]
+            barrier.wait(timeout=5)
+            response = client.post("/api/v1/auth/rotate")
+            return response, client
+
+        with ThreadPoolExecutor(2) as pool:
+            accepted, rejected = sorted(
+                pool.map(rotate, range(2)), key=lambda attempt: attempt[0].status_code
+            )
+        self.assertEqual((accepted[0].status_code, rejected[0].status_code), (200, 401))
+        self.assertEqual(original.get("/api/v1/auth/session").status_code, 401)
+        replacement = accepted[1].get("/api/v1/auth/session")
+        self.assertEqual(replacement.status_code, 200)
+        self.assertEqual(replacement.json()["csrf"], accepted[0].json()["csrf"])
+
     def test_projects_roles_sessions_and_database_scope(self):
         owner, email, first = account()
         other, other_email, foreign = account()
