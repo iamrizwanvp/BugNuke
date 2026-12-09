@@ -1,18 +1,21 @@
 """Django views for immutable business cases and manual results."""
 
+from functools import partial
+
 from django.db import connection
 from django.db.models import F, OuterRef, Subquery, Window
 from django.db.models.functions import RowNumber
 
 from backend import workspace_service as service
-from backend.catalog import validate_case_references, validate_reference
+from backend.catalog import validate_case_references
 from backend.errors import HTTPException
 from backend.identity import require_role
 from backend.results import case_view, run_view
 
+from .catalog_queries import resolve_revision
 from .database import runtime_transaction
 from .identity_views import endpoint, project_transaction
-from .models import AuditEvent, CaseRevision, CatalogRevision, ManualResult
+from .models import AuditEvent, CaseRevision, ManualResult
 
 
 @endpoint(["GET"], project=True)
@@ -71,14 +74,8 @@ def save_case(request, response, user, principal, data, project_id, case_id):
         require_role(principal, *approvers)
     definition = data.model_dump(mode="json", exclude={"revision"}, exclude_none=True)
 
-    def resolve_revision(ref, kind, approved):
-        row = CatalogRevision.objects.filter(
-            project_id=project_id, id=ref.id, revision=ref.revision, kind=kind
-        ).first()
-        return validate_reference(row, kind, approved)
-
     with project_transaction(principal, *(approvers if data.approved else editors)):
-        validate_case_references(definition, resolve_revision)
+        validate_case_references(definition, partial(resolve_revision, project_id))
         with connection.cursor() as cursor:
             cursor.execute(
                 "SELECT pg_advisory_xact_lock(hashtextextended(%s, 0))",

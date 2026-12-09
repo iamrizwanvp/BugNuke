@@ -334,3 +334,7 @@ Catalog listing and individual revision reads now use Django ORM under the exist
 ### Django ORM case revision saves
 
 Case drafts and approvals now create immutable revisions with Django ORM. Catalog validation shares its existing rules with suite previews and retests. The case lock, stale-edit checks, retry behavior, and audit write remain in the same project-scoped transaction. All 24 backend tests and the legacy upgrade witness passed.
+
+### Django ORM suite previews
+
+Suite previews now resolve approved suite revisions, pinned case revisions, and referenced catalog entries through Django ORM under project scope. Case writes share the same pinned catalog lookup. All 24 backend tests and the legacy upgrade witness passed.

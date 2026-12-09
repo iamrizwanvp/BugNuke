@@ -246,37 +246,3 @@ def validate_case_references(definition, resolve_revision):
                 raise HTTPException(
                     422, "The case's module and workflow revisions do not match."
                 )
-
-
-def preview(
-    project_id: UUID, item_id: UUID, revision: int, principal
-):
-    with project_transaction(principal) as conn:
-        suite = resolve(
-            conn,
-            Reference(id=item_id, revision=revision),
-            "suite",
-            True,
-            missing_status=404,
-        )
-        items = []
-        for ref in suite["case_refs"]:
-            row = conn.execute(
-                text("SELECT * FROM case_revision WHERE case_id=:id AND revision=:rev"),
-                {"id": UUID(ref["id"]), "rev": ref["revision"]},
-            ).first()
-            if not row or not row.definition["approved"]:
-                raise HTTPException(409, "A pinned case revision is unavailable.")
-            case_references(conn, row.definition)
-            items.append(
-                {
-                    "id": str(row.case_id),
-                    "revision": row.revision,
-                    "definition": row.definition,
-                }
-            )
-    return {
-        "project_id": project_id,
-        "suite": {"id": item_id, "revision": revision},
-        "items": items,
-    }
