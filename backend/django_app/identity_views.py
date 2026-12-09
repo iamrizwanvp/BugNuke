@@ -1,0 +1,136 @@
+"""Django request handling over the retained identity service and schema."""
+
+from functools import wraps
+from types import SimpleNamespace
+from django.http import JsonResponse, HttpResponse
+from pydantic import ValidationError
+from fastapi import HTTPException
+from backend import identity as service
+
+
+def endpoint(methods, model=None, authenticated=True, project=False):
+    def decorate(function):
+        @wraps(function)
+        def view(request, **kwargs):
+            request.get_host()
+            if request.method not in methods:
+                return JsonResponse(
+                    {"detail": "Method not allowed."},
+                    status=405,
+                    headers={"Allow": ", ".join(methods)},
+                )
+            response = HttpResponse()
+            response.headers["Cache-Control"] = "no-store"
+            try:
+                if request.method not in ("GET", "HEAD", "OPTIONS"):
+                    origin = request.headers.get("origin")
+                    if origin and origin != request.build_absolute_uri("/").rstrip("/"):
+                        raise HTTPException(
+                            403, "Use the local BugNuke workspace to save changes."
+                        )
+                adapted = SimpleNamespace(
+                    cookies=request.COOKIES,
+                    headers=request.headers,
+                    method=request.method,
+                    body=request.body,
+                    url=SimpleNamespace(scheme=request.scheme),
+                    client=SimpleNamespace(
+                        host=request.META.get("REMOTE_ADDR", "unknown")
+                    ),
+                )
+                user = service.authenticate(adapted) if authenticated else None
+                principal = (
+                    service.project_access(kwargs["project_id"], user)
+                    if project
+                    else None
+                )
+                data = None
+                if model:
+                    try:
+                        data = model.model_validate_json(request.body)
+                    except ValidationError as error:
+                        return JsonResponse(
+                            {
+                                "detail": [
+                                    {
+                                        "loc": list(e["loc"]),
+                                        "msg": e["msg"],
+                                        "type": e["type"],
+                                    }
+                                    for e in error.errors()
+                                ]
+                            },
+                            status=422,
+                        )
+                result = function(adapted, response, user, principal, data, **kwargs)
+                output = JsonResponse(result, safe=not isinstance(result, list))
+                output.cookies = response.cookies
+                output.headers["Cache-Control"] = "no-store"
+                return output
+            except HTTPException as error:
+                return JsonResponse(
+                    {"detail": error.detail},
+                    status=error.status_code,
+                    headers={"Cache-Control": "no-store"},
+                )
+
+        return view
+
+    return decorate
+
+
+@endpoint(["POST"], service.Registration, authenticated=False)
+def register(request, response, user, principal, data):
+    return service.register(data, request, response)
+
+
+@endpoint(["POST"], service.Credentials, authenticated=False)
+def login(request, response, user, principal, data):
+    return service.login(data, request, response)
+
+
+@endpoint(["GET"])
+def session(request, response, user, principal, data):
+    return service.session(response, user)
+
+
+@endpoint(["POST"])
+def rotate(request, response, user, principal, data):
+    return service.rotate(request, response, user)
+
+
+@endpoint(["POST"])
+def logout(request, response, user, principal, data):
+    return service.logout(response, user)
+
+
+@endpoint(["POST"], service.Named)
+def create_project(request, response, user, principal, data, organization_id):
+    return service.create_project(organization_id, data, user)
+
+
+@endpoint(["PUT"], service.Membership, project=True)
+def members(request, response, user, principal, data, project_id):
+    return service.membership(project_id, data, principal)
+
+
+@endpoint(["GET"], project=True)
+def audit(request, response, user, principal, data, project_id):
+    return service.audit_history(project_id, principal)
+
+
+@endpoint(["GET", "PUT"], project=True)
+def environments(request, response, user, principal, data, project_id):
+    if request.method == "GET":
+        return service.environments(project_id, principal)
+    try:
+        parsed = service.Environment.model_validate_json(request.body)
+    except ValidationError as error:
+        raise HTTPException(
+            422,
+            [
+                {"loc": list(e["loc"]), "msg": e["msg"], "type": e["type"]}
+                for e in error.errors()
+            ],
+        ) from None
+    return service.environment(project_id, parsed, principal)

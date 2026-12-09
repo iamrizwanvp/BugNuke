@@ -44,3 +44,19 @@ def index(request):
 
 
 urlpatterns.append(path("", index))
+
+from . import identity_views as identity
+
+urlpatterns += [
+    path("api/v1/auth/register", identity.register),
+    path("api/v1/auth/login", identity.login),
+    path("api/v1/auth/session", identity.session),
+    path("api/v1/auth/rotate", identity.rotate),
+    path("api/v1/auth/logout", identity.logout),
+    path(
+        "api/v1/organizations/<uuid:organization_id>/projects", identity.create_project
+    ),
+    path("api/v1/projects/<uuid:project_id>/members", identity.members),
+    path("api/v1/projects/<uuid:project_id>/audit", identity.audit),
+    path("api/v1/projects/<uuid:project_id>/environments", identity.environments),
+]

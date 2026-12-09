@@ -1,6 +1,7 @@
 """Django owns migrated routes; existing API stays available during migration."""
 
 import os
+import re
 
 os.environ.setdefault("DJANGO_SETTINGS_MODULE", "backend.django_app.settings")
 from django.core.asgi import get_asgi_application
@@ -11,7 +12,13 @@ MIGRATED = {"/", "/api/v1/health/live", "/api/v1/health/ready"}
 
 
 async def application(scope, receive, send):
-    if scope["type"] == "http" and scope.get("path") in MIGRATED:
+    if scope["type"] == "http" and (
+        scope.get("path") in MIGRATED
+        or re.fullmatch(
+            r"/api/v1/auth/[^/]+|/api/v1/organizations/[^/]+/projects|/api/v1/projects/[^/]+/(members|audit|environments)",
+            scope.get("path", ""),
+        )
+    ):
         await django_application(scope, receive, send)
     else:
         await compatibility_api(scope, receive, send)
