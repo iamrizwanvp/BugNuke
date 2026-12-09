@@ -42,3 +42,11 @@ The local API documentation is at http://localhost:8000/docs. Use `GET /api/v1/w
 For the browser-only demo, run `npm ci` and `npm run dev` in `frontend/`, then open http://localhost:3000. This mode uses synthetic runs, local case and result storage, the same glass dashboard and a reduced-motion option.
 
 To run the revision-history regression check, point `BUGNUKE_DATABASE_URL` at a disposable, migrated database and run `BUGNUKE_TEST_DB=1 python -m unittest discover -s backend/tests`.
+
+## Development phases
+
+Follow [the implementation checklist](docs/implementation.md) and [architecture review](docs/architecture.md). Every phase uses code → test → verify → commit → push. GitHub Actions builds and type-checks the frontend, migrates a disposable PostgreSQL database and exercises the case/result API.
+
+Install backend test dependencies with `python -m pip install -r backend/requirements-dev.txt`. Use `BUGNUKE_TEST_DB=1 python -m unittest discover -s backend/tests -v` only against a disposable migrated test database.
+
+The process probe is `/api/v1/health/live`. Readiness at `/api/v1/health/ready` requires the current migration and built frontend, returning 503 when either is missing or the database is unavailable.

@@ -12,6 +12,7 @@ from sqlalchemy import text
 from starlette.middleware.trustedhost import TrustedHostMiddleware
 
 from .db import engine
+from .health import router as health_router
 
 app = FastAPI(title="BugNuke", version="0.1.0")
 app.add_middleware(TrustedHostMiddleware, allowed_hosts=["localhost", "127.0.0.1", "[::1]"])
@@ -138,6 +139,9 @@ def index():
     html = (site / "index.html").read_text()
     return HTMLResponse(html.replace("<head>", '<head><meta name="bugnuke-api" content="/api/v1">', 1),
                         headers={"Cache-Control": "no-store"})
+
+
+app.include_router(health_router)
 
 
 app.mount("/", StaticFiles(directory=site, check_dir=False), name="frontend")
