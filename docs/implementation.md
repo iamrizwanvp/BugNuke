@@ -272,3 +272,9 @@ GitHub checks passed for the Django-only HTTP cutover at 00e8407. The session en
 Project routes now read membership through the existing Django ORM mappings. The query filters by both the requested project and the authenticated user and runs under the same restricted transaction role as the session project list. Existing service transactions still recheck membership and establish project scope for domain operations. Alembic continues to own the schema.
 
 Django system checks, the legacy upgrade witness, and all 18 backend tests passed on disposable PostgreSQL 18. The identity test confirms that granting access to one project does not expose a second project in the same organization.
+
+### Django ORM session authentication
+
+Authenticated requests now look up the hashed session cookie and its account through Django ORM under the PostgreSQL runtime role. Expiration is evaluated in PostgreSQL and write requests still require a matching CSRF token. Session issuance, rotation and revocation continue to use their existing transactions.
+
+Django system checks, the legacy upgrade witness, and all 19 backend tests passed on disposable PostgreSQL 18. The session regression test rejects an expired cookie for both session reads and rotation.

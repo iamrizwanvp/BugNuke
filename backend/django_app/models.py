@@ -31,3 +31,24 @@ class ProjectMember(models.Model):
     class Meta:
         managed = False
         db_table = "project_member"
+
+
+class AppUser(models.Model):
+    id = models.UUIDField(primary_key=True)
+    email = models.TextField(unique=True)
+    name = models.TextField()
+
+    class Meta:
+        managed = False
+        db_table = "app_user"
+
+
+class AppSession(models.Model):
+    token_hash = models.TextField(primary_key=True)
+    user = models.ForeignKey(AppUser, on_delete=models.DO_NOTHING)
+    csrf = models.TextField()
+    expires_at = models.DateTimeField()
+
+    class Meta:
+        managed = False
+        db_table = "app_session"

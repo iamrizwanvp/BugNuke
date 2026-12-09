@@ -2,10 +2,12 @@
 
 from contextlib import contextmanager
 from functools import wraps
+import hmac
 from types import SimpleNamespace
 from django.db import connection, transaction
 from django.db.models import F
-from .models import ProjectMember
+from django.db.models.functions import Now
+from .models import AppSession, ProjectMember
 from django.http import JsonResponse, HttpResponse
 from pydantic import ValidationError
 from backend.errors import HTTPException
@@ -18,6 +20,29 @@ def identity_read_transaction():
         with connection.cursor() as cursor:
             cursor.execute("SET LOCAL ROLE bugnuke_runtime")
         yield
+
+
+def authenticate(request):
+    token = request.COOKIES.get(service.COOKIE, "")
+    if not token:
+        raise HTTPException(401, "Sign in to BugNuke.")
+    with identity_read_transaction():
+        session = (
+            AppSession.objects.filter(
+                token_hash=service.digest(token), expires_at__gt=Now()
+            )
+            .values(
+                "token_hash", "user_id", "csrf", email=F("user__email"), name=F("user__name")
+            )
+            .first()
+        )
+    if session is None:
+        raise HTTPException(401, "Sign in to BugNuke.")
+    if request.method not in ("GET", "HEAD", "OPTIONS"):
+        supplied = request.headers.get("x-csrf-token", "")
+        if not hmac.compare_digest(supplied, session["csrf"]):
+            raise HTTPException(403, "Refresh your session before saving.")
+    return session
 
 
 def project_access(project_id, user_id):
@@ -70,7 +95,7 @@ def endpoint(methods, model=None, authenticated=True, project=False, raw=False, 
                         host=request.META.get("REMOTE_ADDR", "unknown")
                     ),
                 )
-                user = service.authenticate(adapted) if authenticated else None
+                user = authenticate(request) if authenticated else None
                 principal = (
                     project_access(kwargs["project_id"], user["user_id"])
                     if project

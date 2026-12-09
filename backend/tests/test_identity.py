@@ -5,7 +5,7 @@ from sqlalchemy import text
 from starlette.testclient import TestClient
 from backend.django_app.asgi import application as app
 from backend.db import engine
-from backend.identity import COOKIE, set_scope
+from backend.identity import COOKIE, digest, set_scope
 from support import account
 
 
@@ -13,6 +13,21 @@ from support import account
     os.environ.get("BUGNUKE_TEST_DB") == "1", "requires a disposable migrated database"
 )
 class IdentityTests(unittest.TestCase):
+    def test_expired_session_cannot_read_or_rotate(self):
+        client, _, _ = account()
+        self.assertEqual(client.get("/api/v1/auth/session").status_code, 200)
+        with engine.begin() as conn:
+            conn.execute(
+                text("UPDATE app_session SET expires_at=now() WHERE token_hash=:token"),
+                {"token": digest(client.cookies.get(COOKIE))},
+            )
+        for response in (
+            client.get("/api/v1/auth/session"),
+            client.post("/api/v1/auth/rotate"),
+        ):
+            self.assertEqual(response.status_code, 401)
+            self.assertEqual(response.json(), {"detail": "Sign in to BugNuke."})
+
     def test_projects_roles_sessions_and_database_scope(self):
         owner, email, first = account()
         other, other_email, foreign = account()

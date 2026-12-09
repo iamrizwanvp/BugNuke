@@ -105,31 +105,6 @@ def set_scope(connection, project_id):
     )
 
 
-def authenticate(request):
-    token = request.cookies.get(COOKIE, "")
-    if not token:
-        raise HTTPException(401, "Sign in to BugNuke.")
-    with engine.begin() as conn:
-        row = (
-            conn.execute(
-                text(
-                    """SELECT s.*,u.email,u.name FROM app_session s
-            JOIN app_user u ON s.user_id=u.id WHERE token_hash=:token AND expires_at>now()"""
-                ),
-                {"token": digest(token)},
-            )
-            .mappings()
-            .first()
-        )
-    if not row:
-        raise HTTPException(401, "Sign in to BugNuke.")
-    if request.method not in ("GET", "HEAD", "OPTIONS"):
-        supplied = request.headers.get("x-csrf-token", "")
-        if not hmac.compare_digest(supplied, row["csrf"]):
-            raise HTTPException(403, "Refresh your session before saving.")
-    return dict(row)
-
-
 def require_role(principal, *roles):
     if principal["role"] not in roles:
         raise HTTPException(403, "Your project role does not permit this action.")
