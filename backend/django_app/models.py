@@ -174,3 +174,17 @@ class DefectRevision(models.Model):
     class Meta:
         managed = False
         db_table = "defect_revision"
+
+
+class ResultEvidence(models.Model):
+    pk = models.CompositePrimaryKey("project_id", "id")
+    project_id = models.UUIDField()
+    run_id = models.UUIDField()
+    id = models.UUIDField()
+    digest = models.TextField()
+    mime = models.TextField()
+    size = models.IntegerField()
+
+    class Meta:
+        managed = False
+        db_table = "result_evidence"

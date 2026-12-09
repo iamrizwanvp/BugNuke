@@ -3,9 +3,10 @@
 import hashlib
 from uuid import UUID
 from .errors import HTTPException
-from sqlalchemy import text
+from django.db import connection
 from django.http import HttpResponse
-from .identity import project_transaction, audit, require_role
+from .django_app.identity_views import project_transaction
+from .django_app.models import AuditEvent, ManualResult, ResultEvidence
 from .storage import write_blob, blob_path
 
 types = {
@@ -26,103 +27,72 @@ def valid_header(mime, body):
     return body.startswith(b"\x1aE\xdf\xa3")
 
 
-def store(project, run_id, id, mime, body, principal):
+def store(project_id, run_id, item_id, mime, body, principal):
     digest = hashlib.sha256(body).hexdigest()
-    with project_transaction(principal, "maintainer", "reviewer", "author") as conn:
-        exists = conn.execute(
-            text("SELECT 1 FROM manual_result WHERE id=:id"), {"id": run_id}
-        ).first()
-        if not exists:
+    with project_transaction(principal, "maintainer", "reviewer", "author"):
+        if not ManualResult.objects.filter(project_id=project_id, id=run_id).exists():
             raise HTTPException(404, "Run unavailable.")
-        conn.execute(
-            text("SELECT pg_advisory_xact_lock(hashtextextended(:key,0))"),
-            {"key": "evidence:" + str(project) + str(id)},
-        )
-        prior = (
-            conn.execute(text("SELECT * FROM result_evidence WHERE id=:id"), {"id": id})
-            .mappings()
-            .first()
-        )
+        with connection.cursor() as cursor:
+            cursor.execute(
+                "SELECT pg_advisory_xact_lock(hashtextextended(%s, 0))",
+                ["evidence:" + str(project_id) + str(item_id)],
+            )
+        prior = ResultEvidence.objects.filter(project_id=project_id, id=item_id).first()
         if prior:
-            if (
-                prior["run_id"] != run_id
-                or prior["digest"] != digest
-                or prior["mime"] != mime
-            ):
+            if prior.run_id != run_id or prior.digest != digest or prior.mime != mime:
                 raise HTTPException(
                     409, "This evidence identity already refers to different content."
                 )
-            return {"id": id, "digest": digest, "mime": mime, "size": prior["size"]}
+            return {"id": item_id, "digest": digest, "mime": mime, "size": prior.size}
         try:
-            write_blob("evidence", project, body)
+            write_blob("evidence", project_id, body)
         except OSError:
             raise HTTPException(
                 503, "Evidence storage unavailable. The recorded outcome is retained."
             ) from None
-        conn.execute(
-            text("""INSERT INTO result_evidence(project_id,run_id,id,digest,mime,size)
-            VALUES(:project,:run,:id,:digest,:mime,:size)"""),
-            {
-                "project": project,
-                "run": run_id,
-                "id": id,
-                "digest": digest,
-                "mime": mime,
-                "size": len(body),
-            },
+        ResultEvidence.objects.create(
+            project_id=project_id, run_id=run_id, id=item_id, digest=digest, mime=mime, size=len(body)
         )
-        audit(conn, principal, "evidence.attached")
-    return {"id": id, "digest": digest, "mime": mime, "size": len(body)}
+        AuditEvent.objects.create(
+            project_id=project_id, user_id=principal["user_id"], action="evidence.attached"
+        )
+    return {"id": item_id, "digest": digest, "mime": mime, "size": len(body)}
 
 
 def list_evidence(project_id: UUID, run_id: UUID, principal):
-    with project_transaction(principal) as conn:
-        if not conn.execute(
-            text("SELECT 1 FROM manual_result WHERE id=:id"), {"id": run_id}
-        ).first():
+    with project_transaction(principal):
+        if not ManualResult.objects.filter(project_id=project_id, id=run_id).exists():
             raise HTTPException(404, "Run unavailable.")
-        rows = (
-            conn.execute(
-                text(
-                    "SELECT id,digest,mime,size FROM result_evidence WHERE run_id=:run ORDER BY id"
-                ),
-                {"run": run_id},
-            )
-            .mappings()
-            .all()
+        return list(
+            ResultEvidence.objects.filter(project_id=project_id, run_id=run_id)
+            .order_by("id")
+            .values("id", "digest", "mime", "size")
         )
-    return [dict(row) for row in rows]
 
 
 def download(project_id: UUID, item_id: UUID, principal):
-    with project_transaction(principal) as conn:
-        row = (
-            conn.execute(
-                text("SELECT * FROM result_evidence WHERE id=:id"), {"id": item_id}
-            )
-            .mappings()
-            .first()
-        )
-        if not row:
+    with project_transaction(principal):
+        row = ResultEvidence.objects.filter(project_id=project_id, id=item_id).first()
+        if row is None:
             raise HTTPException(404, "Evidence unavailable.")
     try:
-        content = blob_path("evidence", project_id, row["digest"]).read_bytes()
+        content = blob_path("evidence", project_id, row.digest).read_bytes()
     except OSError:
         raise HTTPException(410, "The retained evidence file is unavailable.") from None
     if (
-        len(content) != row["size"]
-        or hashlib.sha256(content).hexdigest() != row["digest"]
+        len(content) != row.size
+        or hashlib.sha256(content).hexdigest() != row.digest
     ):
         raise HTTPException(503, "Evidence verification failed.")
     return HttpResponse(
         content,
-        content_type=row["mime"],
+        content_type=row.mime,
         headers={
             "X-Content-Type-Options": "nosniff",
             "Content-Disposition": 'attachment; filename="evidence-'
             + str(item_id)
             + "."
-            + types[row["mime"]][1]
+            + types[row.mime][1]
             + '"',
             "Content-Security-Policy": "default-src 'none'",
             "Cache-Control": "no-store",

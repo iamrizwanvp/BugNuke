@@ -71,6 +71,9 @@ class RetestTests(unittest.TestCase):
             headers={"content-type": "image/png"},
         )
         self.assertEqual(evidence.status_code, 200, evidence.text)
+        listing = client.get(path + "/runs/" + rid + "/evidence")
+        self.assertEqual(listing.status_code, 200)
+        self.assertEqual(listing.json(), [evidence.json()])
         self.assertEqual(
             client.put(
                 path + "/runs/" + rid + "/evidence/" + eid,
@@ -81,6 +84,14 @@ class RetestTests(unittest.TestCase):
         )
         self.assertEqual(
             client.get(path + "/evidence/" + eid + "/content").content, content
+        )
+        self.assertEqual(
+            client.put(
+                path + "/runs/" + rid + "/evidence/" + eid,
+                content=content + b"different",
+                headers={"content-type": "image/png"},
+            ).status_code,
+            409,
         )
         self.assertEqual(
             client.put(
