@@ -7,9 +7,9 @@ from .errors import HTTPException
 from pydantic import BaseModel, ConfigDict, Field, StringConstraints, model_validator
 from sqlalchemy import text
 from .identity import set_scope, require_role, audit, digest, project_transaction
-from .catalog import Reference, case_references
+from .catalog import Reference
 from .memory import record_observation
-from .results import case_view, run_view, results_query, steps
+from .results import run_view, results_query, steps
 from .retests import consume, environment_revision
 
 Short = Annotated[str, StringConstraints(strip_whitespace=True, max_length=160)]
@@ -92,53 +92,6 @@ def lock(conn, key):
     conn.execute(
         text("SELECT pg_advisory_xact_lock(hashtextextended(:key, 0))"), {"key": key}
     )
-
-
-def save_case(project_id: UUID, case_id: UUID, case: Case, principal):
-    require_role(principal, "maintainer", "reviewer", "author")
-    if case.approved:
-        require_role(principal, "maintainer", "reviewer")
-    definition = case.model_dump(mode="json", exclude={"revision"}, exclude_none=True)
-    roles = (
-        ("maintainer", "reviewer")
-        if case.approved
-        else ("maintainer", "reviewer", "author")
-    )
-    with project_transaction(principal, *roles) as conn:
-        case_references(conn, definition)
-        lock(conn, "case:" + str(project_id) + str(case_id))
-        head = conn.execute(
-            text(
-                "SELECT * FROM case_revision WHERE case_id=:id ORDER BY revision DESC LIMIT 1"
-            ),
-            {"id": case_id},
-        ).first()
-        version = head.revision if head else 0
-        if (
-            head
-            and head.definition == definition
-            and case.revision in (version, version - 1)
-        ):
-            return case_view(head)
-        if case.revision != version:
-            raise HTTPException(
-                409,
-                "This case changed. Copy your edits, then reload the workspace to review the latest revision.",
-            )
-        row = conn.execute(
-            text(
-                """INSERT INTO case_revision (project_id, case_id, revision, definition)
-               VALUES (:project, :id, :rev, CAST(:definition AS jsonb)) RETURNING *"""
-            ),
-            {
-                "project": project_id,
-                "id": case_id,
-                "rev": version + 1,
-                "definition": json.dumps(definition),
-            },
-        ).one()
-        audit(conn, principal, "case.approved" if case.approved else "case.drafted")
-        return case_view(row)
 
 
 def record_run(

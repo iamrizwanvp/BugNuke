@@ -330,3 +330,7 @@ The workspace reads current case revisions and historical manual results through
 ### Django ORM catalog reads
 
 Catalog listing and individual revision reads now use Django ORM under the existing project membership and PostgreSQL scope checks. The catalog lists the newest revision of each entry, and historical revisions remain available by number. All 24 backend tests and the legacy upgrade witness passed.
+
+### Django ORM case revision saves
+
+Case drafts and approvals now create immutable revisions with Django ORM. Catalog validation shares its existing rules with suite previews and retests. The case lock, stale-edit checks, retry behavior, and audit write remain in the same project-scoped transaction. All 24 backend tests and the legacy upgrade witness passed.

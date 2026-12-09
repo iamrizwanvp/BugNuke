@@ -5,12 +5,14 @@ from django.db.models import F, OuterRef, Subquery, Window
 from django.db.models.functions import RowNumber
 
 from backend import workspace_service as service
+from backend.catalog import validate_case_references, validate_reference
 from backend.errors import HTTPException
+from backend.identity import require_role
 from backend.results import case_view, run_view
 
 from .database import runtime_transaction
 from .identity_views import endpoint, project_transaction
-from .models import CaseRevision, ManualResult
+from .models import AuditEvent, CaseRevision, CatalogRevision, ManualResult
 
 
 @endpoint(["GET"], project=True)
@@ -62,7 +64,48 @@ def revisions(request, response, user, principal, data, project_id, case_id):
 
 @endpoint(["PUT"], service.Case, project=True)
 def save_case(request, response, user, principal, data, project_id, case_id):
-    return service.save_case(project_id, case_id, data, principal)
+    editors = ("maintainer", "reviewer", "author")
+    approvers = ("maintainer", "reviewer")
+    require_role(principal, *editors)
+    if data.approved:
+        require_role(principal, *approvers)
+    definition = data.model_dump(mode="json", exclude={"revision"}, exclude_none=True)
+
+    def resolve_revision(ref, kind, approved):
+        row = CatalogRevision.objects.filter(
+            project_id=project_id, id=ref.id, revision=ref.revision, kind=kind
+        ).first()
+        return validate_reference(row, kind, approved)
+
+    with project_transaction(principal, *(approvers if data.approved else editors)):
+        validate_case_references(definition, resolve_revision)
+        with connection.cursor() as cursor:
+            cursor.execute(
+                "SELECT pg_advisory_xact_lock(hashtextextended(%s, 0))",
+                ["case:" + str(project_id) + str(case_id)],
+            )
+        head = (
+            CaseRevision.objects.filter(project_id=project_id, case_id=case_id)
+            .order_by("-revision")
+            .first()
+        )
+        version = head.revision if head else 0
+        if head and head.definition == definition and data.revision in (version, version - 1):
+            return case_view(head)
+        if data.revision != version:
+            raise HTTPException(
+                409,
+                "This case changed. Copy your edits, then reload the workspace to review the latest revision.",
+            )
+        row = CaseRevision.objects.create(
+            project_id=project_id, case_id=case_id, revision=version + 1, definition=definition
+        )
+        AuditEvent.objects.create(
+            project_id=project_id,
+            user_id=principal["user_id"],
+            action="case.approved" if data.approved else "case.drafted",
+        )
+        return case_view(row)
 
 
 @endpoint(["PUT"], service.Observation, project=True)

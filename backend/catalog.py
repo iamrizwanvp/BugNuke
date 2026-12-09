@@ -3,6 +3,7 @@
 import hashlib
 import json
 from typing import Literal
+from functools import partial
 from uuid import UUID
 
 from .errors import HTTPException
@@ -87,6 +88,10 @@ def resolve(conn, ref, kind, approved=False, missing_status=422):
         ),
         {"id": ref.id, "rev": ref.revision, "kind": kind},
     ).first()
+    return validate_reference(row, kind, approved, missing_status)
+
+
+def validate_reference(row, kind, approved, missing_status=422):
     if not row:
         raise HTTPException(
             missing_status,
@@ -206,6 +211,10 @@ def source(
 
 
 def case_references(conn, definition):
+    validate_case_references(definition, partial(resolve, conn))
+
+
+def validate_case_references(definition, resolve_revision):
     approved = definition["approved"]
     for field, kind in (
         ("module_ref", "module"),
@@ -216,7 +225,7 @@ def case_references(conn, definition):
     ):
         ref = definition.get(field)
         if ref:
-            resolved = resolve(conn, Reference(**ref), kind, approved)
+            resolved = resolve_revision(Reference(**ref), kind, approved)
             if kind == "automation" and resolved["engine"] != definition["engine"]:
                 raise HTTPException(
                     422, "The automation engine does not match the case."
