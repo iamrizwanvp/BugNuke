@@ -299,28 +299,6 @@ def login(data: Credentials, request, response):
         }
 
 
-def session(response, user):
-    response.headers["Cache-Control"] = "no-store"
-    with engine.begin() as conn:
-        projects = (
-            conn.execute(
-                text(
-                    """SELECT p.id,p.name,p.organization_id,o.name AS organization,m.role
-            FROM project p JOIN organization o ON o.id=p.organization_id
-            JOIN project_member m ON m.project_id=p.id WHERE m.user_id=:user ORDER BY o.name,p.name,p.id"""
-                ),
-                {"user": user["user_id"]},
-            )
-            .mappings()
-            .all()
-        )
-    return {
-        "user": {"name": user["name"], "email": user["email"]},
-        "csrf": user["csrf"],
-        "projects": [dict(p) for p in projects],
-    }
-
-
 def rotate(request, response, user):
     with engine.begin() as conn:
         old = conn.execute(

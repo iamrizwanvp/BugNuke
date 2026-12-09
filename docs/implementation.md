@@ -262,3 +262,7 @@ The migration fixture and all seventeen backend tests passed through the combine
 ### D3 product routes
 
 Django now serves memory search and review, defect history and decisions, retest previews and starts, and manual evidence upload and download. The existing transactions and evidence checks are shared with the compatibility API. URL ownership comes from the Django URL configuration. The legacy upgrade check, all 17 backend tests and Django system checks passed locally. ORM and schema ownership and the runner routes remain pending.
+
+### Django cutover and first ORM read
+
+GitHub checks passed for the Django-only HTTP cutover at 00e8407. The session endpoint now lists a user's projects through Django ORM mappings for the existing organization, project and membership tables. The read runs in a transaction under the restricted database role. Alembic continues to own the schema. The legacy upgrade check and 18 backend tests passed locally with the ORM read.

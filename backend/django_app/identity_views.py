@@ -2,6 +2,9 @@
 
 from functools import wraps
 from types import SimpleNamespace
+from django.db import connection, transaction
+from django.db.models import F
+from .models import ProjectMember
 from django.http import JsonResponse, HttpResponse
 from pydantic import ValidationError
 from backend.errors import HTTPException
@@ -95,7 +98,25 @@ def login(request, response, user, principal, data):
 
 @endpoint(["GET"])
 def session(request, response, user, principal, data):
-    return service.session(response, user)
+    with transaction.atomic():
+        with connection.cursor() as cursor:
+            cursor.execute("SET LOCAL ROLE bugnuke_runtime")
+        projects = list(
+            ProjectMember.objects.filter(user_id=user["user_id"])
+            .order_by("project__organization__name", "project__name", "project_id")
+            .values(
+                "role",
+                id=F("project_id"),
+                name=F("project__name"),
+                organization_id=F("project__organization_id"),
+                organization=F("project__organization__name"),
+            )
+        )
+    return {
+        "user": {"name": user["name"], "email": user["email"]},
+        "csrf": user["csrf"],
+        "projects": projects,
+    }
 
 
 @endpoint(["POST"])

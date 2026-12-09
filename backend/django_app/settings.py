@@ -2,15 +2,29 @@
 
 import os
 
+from sqlalchemy.engine import make_url
+from backend.db import database_url
+
 SECRET_KEY = os.environ.get(
     "BUGNUKE_DJANGO_SECRET_KEY", "development-only-no-django-auth-enabled"
 )
 DEBUG = False
 ALLOWED_HOSTS = ["localhost", "127.0.0.1", "[::1]"]
 ROOT_URLCONF = "backend.django_app.urls"
-INSTALLED_APPS = []
+INSTALLED_APPS = ["backend.django_app"]
 MIDDLEWARE = ["django.middleware.security.SecurityMiddleware"]
-DATABASES = {}
+database = make_url(database_url())
+DATABASES = {
+    "default": {
+        "ENGINE": "django.db.backends.postgresql",
+        "NAME": database.database,
+        "USER": database.username or "",
+        "PASSWORD": database.password or "",
+        "HOST": database.host or "",
+        "PORT": database.port or "",
+        "OPTIONS": {**database.query, "connect_timeout": 5},
+    }
+}
 USE_TZ = True
 DEFAULT_CHARSET = "utf-8"
 APPEND_SLASH = False
