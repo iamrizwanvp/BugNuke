@@ -18,6 +18,26 @@ from support import PASSWORD, account
     os.environ.get("BUGNUKE_TEST_DB") == "1", "requires a disposable migrated database"
 )
 class IdentityTests(unittest.TestCase):
+    def test_authentication_limit_persists_and_resets_after_window(self):
+        client, email, _ = account()
+        key = digest("email:" + email)
+        with engine.begin() as conn:
+            conn.execute(
+                text("UPDATE auth_attempt SET attempts=40 WHERE key=:key"), {"key": key}
+            )
+        data = {"email": email, "password": PASSWORD}
+        self.assertEqual(client.post("/api/v1/auth/login", json=data).status_code, 429)
+        with engine.begin() as conn:
+            attempts = conn.execute(
+                text("SELECT attempts FROM auth_attempt WHERE key=:key"), {"key": key}
+            ).scalar_one()
+            self.assertEqual(attempts, 41)
+            conn.execute(
+                text("UPDATE auth_attempt SET window_start=now()-interval '16 minutes' WHERE key=:key"),
+                {"key": key},
+            )
+        self.assertEqual(client.post("/api/v1/auth/login", json=data).status_code, 200)
+
     def test_login_replaces_existing_session_only_with_valid_credentials(self):
         client, email, _ = account()
         original = client.cookies.get(COOKIE)

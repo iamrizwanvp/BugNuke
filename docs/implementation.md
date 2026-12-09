@@ -314,3 +314,7 @@ Sign-in reads the account and replaces its session through Django ORM under the 
 ### Django ORM account registration
 
 Registration writes the account, memberships, audit event and session through Django ORM in one PostgreSQL transaction. The advisory lock still serializes first-account provisioning. The legacy upgrade witness verified that the first owner can access existing cases and historical results. All 23 backend tests passed on a fresh disposable database.
+
+### Shared authentication rate limit through Django
+
+Sign-in, registration and runner pairing now use Django's database connection for the shared PostgreSQL rate limiter. The atomic upsert retains the peer and account counters and commits blocked attempts. The regression test verifies the limit and reset after the window expires. All 24 backend tests and the legacy upgrade check passed.

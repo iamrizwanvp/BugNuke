@@ -10,13 +10,13 @@ from .errors import HTTPException
 from pydantic import Field, SecretStr, field_validator
 from sqlalchemy import text
 from .db import engine
+from .django_app.database import allow_auth_attempt
 from .identity import (
     Input,
     project_transaction,
     set_scope,
     digest,
     audit,
-    throttle,
 )
 
 
@@ -80,7 +80,7 @@ def revoke_pairing(project_id: UUID, principal):
 
 
 def pair(project_id: UUID, data: Pair, request):
-    if not throttle(request, "runner-pair:" + str(project_id)):
+    if not allow_auth_attempt(request, "runner-pair:" + str(project_id)):
         raise HTTPException(429, "Too many pairing attempts. Try again in 15 minutes.")
     rid, credential = uuid4(), secrets.token_urlsafe(32)
     with engine.begin() as conn:

@@ -5,7 +5,7 @@ from functools import wraps
 import hmac
 from types import SimpleNamespace
 from uuid import uuid4
-from django.db import IntegrityError, connection, transaction
+from django.db import IntegrityError, connection
 from django.db.models import F
 from django.db.models.functions import Now
 from django.db.models.lookups import IsNull
@@ -24,14 +24,7 @@ from pydantic import ValidationError
 from backend.errors import HTTPException
 from backend import identity as service
 from backend.secrets import cipher
-
-
-@contextmanager
-def runtime_transaction():
-    with transaction.atomic():
-        with connection.cursor() as cursor:
-            cursor.execute("SET LOCAL ROLE bugnuke_runtime")
-        yield
+from .database import allow_auth_attempt, runtime_transaction
 
 
 @contextmanager
@@ -174,7 +167,7 @@ def endpoint(methods, model=None, authenticated=True, project=False, raw=False, 
 
 @endpoint(["POST"], service.Registration, authenticated=False)
 def register(request, response, user, principal, data):
-    if not service.throttle(request, data.email):
+    if not allow_auth_attempt(request, data.email):
         raise HTTPException(429, "Too many sign-in attempts. Try again in 15 minutes.")
     encoded = service.password_hash(data.password)
     try:
@@ -211,7 +204,7 @@ def register(request, response, user, principal, data):
 
 @endpoint(["POST"], service.Credentials, authenticated=False)
 def login(request, response, user, principal, data):
-    if not service.throttle(request, data.email):
+    if not allow_auth_attempt(request, data.email):
         raise HTTPException(429, "Too many sign-in attempts. Try again in 15 minutes.")
     with runtime_transaction():
         account = (

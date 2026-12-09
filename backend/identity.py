@@ -149,28 +149,6 @@ def set_session_cookie(response, token, secure):
     response.headers["Cache-Control"] = "no-store"
 
 
-def throttle(request, email):
-    # A shared DB window survives restarts and is bounded per peer and account.
-    keys = [
-        "peer:" + (request.client.host if request.client else "unknown"),
-        "email:" + email,
-    ]
-    with engine.begin() as conn:
-        for key in keys:
-            attempts = conn.execute(
-                text("""INSERT INTO auth_attempt(key,attempts) VALUES (:key,1)
-               ON CONFLICT(key) DO UPDATE SET
-                 attempts=CASE WHEN auth_attempt.window_start<now()-interval '15 minutes' THEN 1 ELSE auth_attempt.attempts+1 END,
-                 window_start=CASE WHEN auth_attempt.window_start<now()-interval '15 minutes' THEN now() ELSE auth_attempt.window_start END
-               RETURNING attempts"""),
-                {"key": digest(key)},
-            ).scalar_one()
-            if attempts > 40:
-                # Return after commit so blocked requests keep their counter.
-                return False
-    return True
-
-
 class Environment(Input):
     name: Literal["Staging", "Sandbox"]
     base_url: str = Field(min_length=1, max_length=2048)
