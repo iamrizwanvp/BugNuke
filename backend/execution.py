@@ -22,6 +22,10 @@ class Submit(Input):
     adapter: Literal["fixture_noop"]
 
 
+class OutboxAck(Input):
+    id: UUID
+
+
 def view(row):
     return {
         "id": row.id,
@@ -128,3 +132,24 @@ def reconcile(project_id: UUID, principal):
         ).all()
         audit(conn, principal, "execution.reconciled")
         return {"timed_out": len(expired), "execution_enabled": False}
+
+
+def outbox(project_id: UUID, principal):
+    with project_transaction(principal, "maintainer", "reviewer") as conn:
+        rows = conn.execute(text("""SELECT id,job_id,kind,payload,created_at
+                                   FROM execution_outbox
+                                   WHERE delivered_at IS NULL
+                                   ORDER BY created_at,id LIMIT 100""")).all()
+        return [{"id": r.id, "job_id": r.job_id, "kind": r.kind,
+                 "payload": r.payload, "created_at": r.created_at} for r in rows]
+
+
+def ack_outbox(project_id: UUID, data: OutboxAck, principal):
+    with project_transaction(principal, "maintainer", "reviewer") as conn:
+        row = conn.execute(text("""UPDATE execution_outbox SET delivered_at=now()
+                                   WHERE id=:id AND delivered_at IS NULL
+                                   RETURNING id"""), {"id": data.id}).first()
+        if not row:
+            raise HTTPException(404, "Outbox intent unavailable or already acknowledged.")
+        audit(conn, principal, "execution.outbox_acknowledged")
+        return {"id": row.id, "acknowledged": True}

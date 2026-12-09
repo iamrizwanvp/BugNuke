@@ -390,3 +390,5 @@ Added maintainer/reviewer-only `POST /execution/reconcile`. It fences running jo
 ### Phase 4A.2 durable outbox slice · 9 December 2026
 
 Job admission now writes a project-scoped, unique `job_queued` intent to the PostgreSQL execution outbox in the same transaction as the job. This preserves a replayable wakeup when a broker is unavailable; no worker consumes it yet and execution remains disabled. The new Alembic upgrade, legacy witness and 25 backend tests passed. Broker draining, delivery acknowledgements, retry generations and restart recovery remain open.
+
+The bounded control-plane recovery path now lists up to 100 pending intents and acknowledges each exactly once through project-scoped maintainer/reviewer endpoints. Acknowledgement is idempotently rejected after the first claim; it does not execute or retry a job. Broker worker authentication, delivery metrics and full restart/retry qualification remain open.
