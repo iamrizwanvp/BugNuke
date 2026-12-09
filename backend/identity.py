@@ -264,29 +264,6 @@ def login(data: Credentials, request, response):
         }
 
 
-def membership(project_id: UUID, data: Membership, principal):
-    require_role(principal, "maintainer")
-    with project_transaction(principal, "maintainer") as conn:
-        member = conn.execute(
-            text("SELECT id FROM app_user WHERE email=:email"),
-            {"email": data.email.strip().lower()},
-        ).scalar_one_or_none()
-        if not member:
-            raise HTTPException(404, "Ask this person to register first.")
-        if member == principal["user_id"]:
-            raise HTTPException(
-                409, "Another maintainer must change your project role."
-            )
-        conn.execute(
-            text("""INSERT INTO project_member VALUES (:project,:user,:role)
-             ON CONFLICT(project_id,user_id) DO UPDATE SET role=excluded.role"""),
-            {"project": project_id, "user": member, "role": data.role},
-        )
-        set_scope(conn, project_id)
-        audit(conn, principal, "membership.changed")
-    return {"status": "updated"}
-
-
 class Environment(Input):
     name: Literal["Staging", "Sandbox"]
     base_url: str = Field(min_length=1, max_length=2048)

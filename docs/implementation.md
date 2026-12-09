@@ -302,3 +302,7 @@ Django system checks, the legacy upgrade witness, and all 22 backend tests passe
 Organization owners now create projects through Django ORM. The project, initial maintainer membership, and audit event commit together under the restricted PostgreSQL role. The organization check uses organization membership, which prevents a delegated project reviewer from creating sibling projects.
 
 Django system checks, the legacy upgrade witness, and all 22 backend tests passed on disposable PostgreSQL 18.
+
+### Django ORM project membership updates
+
+Project maintainers now assign roles through a Django ORM upsert keyed by project and user. The membership change and its audit event commit together under the restricted database role. The endpoint retains its permission checks and rejects self-directed role changes. All 22 backend tests and the legacy PostgreSQL upgrade witness passed.

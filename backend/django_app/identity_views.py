@@ -11,6 +11,7 @@ from django.db.models.functions import Now
 from django.db.models.lookups import IsNull
 from .models import (
     AppSession,
+    AppUser,
     AuditEvent,
     OrganizationMember,
     Project,
@@ -247,7 +248,27 @@ def create_project(request, response, user, principal, data, organization_id):
 
 @endpoint(["PUT"], service.Membership, project=True)
 def members(request, response, user, principal, data, project_id):
-    return service.membership(project_id, data, principal)
+    service.require_role(principal, "maintainer")
+    with project_transaction(principal, "maintainer") as scoped_project:
+        member_id = (
+            AppUser.objects.filter(email=data.email.strip().lower())
+            .values_list("id", flat=True)
+            .first()
+        )
+        if member_id is None:
+            raise HTTPException(404, "Ask this person to register first.")
+        if member_id == principal["user_id"]:
+            raise HTTPException(409, "Another maintainer must change your project role.")
+        ProjectMember.objects.bulk_create(
+            [ProjectMember(project_id=scoped_project, user_id=member_id, role=data.role)],
+            update_conflicts=True,
+            update_fields=["role"],
+            unique_fields=["project", "user_id"],
+        )
+        AuditEvent.objects.create(
+            project_id=scoped_project, user_id=principal["user_id"], action="membership.changed"
+        )
+    return {"status": "updated"}
 
 
 @endpoint(["GET"], project=True)
