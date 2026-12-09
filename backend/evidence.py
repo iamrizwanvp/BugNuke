@@ -5,7 +5,7 @@ from uuid import UUID
 from .errors import HTTPException
 from sqlalchemy import text
 from django.http import HttpResponse
-from .identity import project_access, project_transaction, audit, require_role
+from .identity import project_transaction, audit, require_role
 from .storage import write_blob, blob_path
 
 types = {

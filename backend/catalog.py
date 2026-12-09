@@ -9,7 +9,7 @@ from .errors import HTTPException
 from pydantic import Field, model_validator
 from sqlalchemy import text
 
-from .identity import Input, project_access, project_transaction, audit
+from .identity import Input, project_transaction, audit
 from .storage import blob_path, write_blob
 
 Kind = Literal["module", "workflow", "requirement", "dataset", "suite", "automation"]

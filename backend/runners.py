@@ -12,7 +12,6 @@ from sqlalchemy import text
 from .db import engine
 from .identity import (
     Input,
-    project_access,
     project_transaction,
     set_scope,
     digest,

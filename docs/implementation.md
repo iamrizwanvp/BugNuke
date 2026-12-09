@@ -266,3 +266,9 @@ Django now serves memory search and review, defect history and decisions, retest
 ### Django cutover and first ORM read
 
 GitHub checks passed for the Django-only HTTP cutover at 00e8407. The session endpoint now lists a user's projects through Django ORM mappings for the existing organization, project and membership tables. The read runs in a transaction under the restricted database role. Alembic continues to own the schema. The legacy upgrade check and 18 backend tests passed locally with the ORM read.
+
+### Django ORM project membership lookup
+
+Project routes now read membership through the existing Django ORM mappings. The query filters by both the requested project and the authenticated user and runs under the same restricted transaction role as the session project list. Existing service transactions still recheck membership and establish project scope for domain operations. Alembic continues to own the schema.
+
+Django system checks, the legacy upgrade witness, and all 18 backend tests passed on disposable PostgreSQL 18. The identity test confirms that granting access to one project does not expose a second project in the same organization.

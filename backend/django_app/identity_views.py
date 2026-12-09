@@ -1,5 +1,6 @@
 """Django request handling over the retained identity service and schema."""
 
+from contextlib import contextmanager
 from functools import wraps
 from types import SimpleNamespace
 from django.db import connection, transaction
@@ -9,6 +10,32 @@ from django.http import JsonResponse, HttpResponse
 from pydantic import ValidationError
 from backend.errors import HTTPException
 from backend import identity as service
+
+
+@contextmanager
+def identity_read_transaction():
+    with transaction.atomic():
+        with connection.cursor() as cursor:
+            cursor.execute("SET LOCAL ROLE bugnuke_runtime")
+        yield
+
+
+def project_access(project_id, user_id):
+    with identity_read_transaction():
+        membership = (
+            ProjectMember.objects.filter(project_id=project_id, user_id=user_id)
+            .values(
+                "role",
+                "project_id",
+                "user_id",
+                name=F("project__name"),
+                organization_id=F("project__organization_id"),
+            )
+            .first()
+        )
+    if membership is None:
+        raise HTTPException(404, "Project unavailable.")
+    return membership
 
 
 def endpoint(methods, model=None, authenticated=True, project=False, raw=False, status=200):
@@ -45,7 +72,7 @@ def endpoint(methods, model=None, authenticated=True, project=False, raw=False, 
                 )
                 user = service.authenticate(adapted) if authenticated else None
                 principal = (
-                    service.project_access(kwargs["project_id"], user)
+                    project_access(kwargs["project_id"], user["user_id"])
                     if project
                     else None
                 )
@@ -98,9 +125,7 @@ def login(request, response, user, principal, data):
 
 @endpoint(["GET"])
 def session(request, response, user, principal, data):
-    with transaction.atomic():
-        with connection.cursor() as cursor:
-            cursor.execute("SET LOCAL ROLE bugnuke_runtime")
+    with identity_read_transaction():
         projects = list(
             ProjectMember.objects.filter(user_id=user["user_id"])
             .order_by("project__organization__name", "project__name", "project_id")

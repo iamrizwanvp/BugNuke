@@ -130,24 +130,6 @@ def authenticate(request):
     return dict(row)
 
 
-def project_access(project_id: UUID, session):
-    with engine.begin() as conn:
-        row = (
-            conn.execute(
-                text(
-                    """SELECT m.role,p.name,p.organization_id FROM project_member m
-             JOIN project p ON p.id=m.project_id WHERE m.project_id=:project AND m.user_id=:user"""
-                ),
-                {"project": project_id, "user": session["user_id"]},
-            )
-            .mappings()
-            .first()
-        )
-    if not row:
-        raise HTTPException(404, "Project unavailable.")
-    return {**dict(row), "project_id": project_id, "user_id": session["user_id"]}
-
-
 def require_role(principal, *roles):
     if principal["role"] not in roles:
         raise HTTPException(403, "Your project role does not permit this action.")

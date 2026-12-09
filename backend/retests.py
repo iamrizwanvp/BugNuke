@@ -9,7 +9,7 @@ from .errors import HTTPException
 from pydantic import Field
 from sqlalchemy import text
 
-from .identity import Input, project_access, project_transaction, digest
+from .identity import Input, project_transaction, digest
 from .catalog import case_references
 from .results import results_query, run_view
 

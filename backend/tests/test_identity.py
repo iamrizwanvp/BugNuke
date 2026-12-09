@@ -56,6 +56,9 @@ class IdentityTests(unittest.TestCase):
             200,
         )
         self.assertEqual(other.get(prefix + "/workspace").status_code, 200)
+        denied = other.get(second + "/workspace")
+        self.assertEqual(denied.status_code, 404)
+        self.assertEqual(denied.json(), {"detail": "Project unavailable."})
         self.assertEqual(
             other.put(prefix + "/cases/" + str(uuid4()), json=case).status_code, 403
         )

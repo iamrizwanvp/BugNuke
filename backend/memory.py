@@ -9,7 +9,7 @@ from pydantic import Field, model_validator
 from sqlalchemy import text
 
 from .catalog import Reference, resolve
-from .identity import Input, project_access, project_transaction, audit
+from .identity import Input, project_transaction, audit
 
 namespace = UUID("a77d17a3-46c2-4f2d-b7cb-e7ccb48c5abb")
 

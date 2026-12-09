@@ -6,7 +6,7 @@ from uuid import UUID
 from .errors import HTTPException
 from pydantic import Field
 from sqlalchemy import text
-from .identity import Input, project_access, project_transaction, audit
+from .identity import Input, project_transaction, audit
 from .retests import environment_revision
 from .catalog import case_references
 
