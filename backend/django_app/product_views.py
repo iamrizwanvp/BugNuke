@@ -1,11 +1,15 @@
 """Django transport for project findings and saved evidence."""
 
+from django.db.models import Func, OuterRef, Subquery, TextField, Value
+from django.db.models.fields.json import KeyTextTransform
+from django.db.models.functions import Lower, StrIndex
 from django.http import HttpResponse
 from django.urls import path
 from backend.errors import HTTPException
 from backend import defects, evidence, memory, retests
 from backend.identity import require_role
-from .identity_views import endpoint
+from .identity_views import endpoint, project_transaction
+from .models import MemoryRevision
 
 urlpatterns = []
 PREFIX = "api/v1/projects/<uuid:project_id>/"
@@ -34,7 +38,36 @@ def search(request, response, user, principal, data, project_id):
         "all",
     }:
         raise HTTPException(422, "Invalid memory search filters.")
-    return memory.search(project_id, query, state, principal)
+    with project_transaction(principal) as scoped_project:
+        revisions = MemoryRevision.objects.filter(project_id=scoped_project)
+        newest = revisions.filter(id=OuterRef("id")).order_by("-revision").values("revision")[:1]
+        combined_text = Func(
+            KeyTextTransform("title", "definition"),
+            Value(" "),
+            KeyTextTransform("content", "definition"),
+            template="(%(expressions)s)",
+            arg_joiner=" || ",
+            output_field=TextField(),
+        )
+        heads = revisions.filter(revision=Subquery(newest)).alias(
+            match_position=StrIndex(Lower(combined_text), Lower(Value(query)))
+        ).filter(match_position__gt=0)
+        if state != "all":
+            heads = heads.filter(definition__state=state)
+        return [memory.view(row) for row in heads.order_by("-saved_at", "id")]
+
+
+def memory_history(project_id, item_id, principal):
+    with project_transaction(principal) as scoped_project:
+        rows = [
+            memory.view(row)
+            for row in MemoryRevision.objects.filter(
+                project_id=scoped_project, id=item_id
+            ).order_by("-revision")
+        ]
+        if not rows:
+            raise HTTPException(404, "Memory entry unavailable.")
+        return rows
 
 
 @endpoint(["PUT"], project=True, raw=True)
@@ -67,7 +100,7 @@ urlpatterns.extend(
         path(PREFIX + "evidence/<uuid:item_id>/content", download),
     ]
 )
-route("memory/<uuid:item_id>/revisions", "GET", memory.history)
+route("memory/<uuid:item_id>/revisions", "GET", memory_history)
 route("memory/<uuid:item_id>", "PUT", memory.propose, memory.Proposal)
 route("memory/<uuid:item_id>/review", "POST", memory.review, memory.Decision)
 route("defects", "GET", defects.defects)

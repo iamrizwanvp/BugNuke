@@ -346,3 +346,7 @@ Automation source retrieval resolves the requested catalog revision through Djan
 ### Django ORM catalog revision saves
 
 Catalog revisions now save through Django ORM. The same transaction validates pinned inputs, serializes edits, rejects stale revisions, and records the audit event. Automation source remains in private checksum-addressed storage. All 24 backend tests and the legacy upgrade witness passed.
+
+### Django ORM project memory reads
+
+Memory search and history now use Django ORM under the existing project scope. Search selects each entry's newest revision before applying state and case-insensitive text filters. Historical revisions remain ordered newest first. All 24 backend tests and the legacy upgrade witness passed.

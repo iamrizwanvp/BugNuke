@@ -123,37 +123,6 @@ def record_observation(conn, project, run):
     insert(conn, project, id, 1, definition)
 
 
-def search(
-    project_id: UUID,
-    q: str,
-    state: Literal[
-        "confirmed", "proposed", "observed", "rejected", "superseded", "all"
-    ],
-    principal,
-):
-    with project_transaction(principal) as conn:
-        rows = conn.execute(
-            text("""SELECT * FROM(
-            SELECT DISTINCT ON(id) * FROM memory_revision ORDER BY id,revision DESC
-        ) heads WHERE (:state='all' OR definition->>'state'=:state)
-        AND strpos(lower((definition->>'title')||' '||(definition->>'content')),lower(:query))>0
-        ORDER BY saved_at DESC,id"""),
-            {"state": state, "query": q},
-        ).all()
-    return [view(row) for row in rows]
-
-
-def history(project_id: UUID, item_id: UUID, principal):
-    with project_transaction(principal) as conn:
-        rows = conn.execute(
-            text("SELECT * FROM memory_revision WHERE id=:id ORDER BY revision DESC"),
-            {"id": item_id},
-        ).all()
-        if not rows:
-            raise HTTPException(404, "Memory entry unavailable.")
-        return [view(row) for row in rows]
-
-
 def propose(
     project_id: UUID, item_id: UUID, data: Proposal, principal
 ):
