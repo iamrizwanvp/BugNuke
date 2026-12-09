@@ -94,3 +94,7 @@ urlpatterns += [
         catalog.preview,
     ),
 ]
+
+from .product_views import urlpatterns as product_patterns
+
+urlpatterns += product_patterns

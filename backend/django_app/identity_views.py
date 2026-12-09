@@ -8,7 +8,7 @@ from fastapi import HTTPException
 from backend import identity as service
 
 
-def endpoint(methods, model=None, authenticated=True, project=False):
+def endpoint(methods, model=None, authenticated=True, project=False, raw=False):
     def decorate(function):
         @wraps(function)
         def view(request, **kwargs):
@@ -32,7 +32,8 @@ def endpoint(methods, model=None, authenticated=True, project=False):
                     cookies=request.COOKIES,
                     headers=request.headers,
                     method=request.method,
-                    body=request.body,
+                    body=b"" if raw else request.body,
+                    read=request.read,
                     query=request.GET,
                     url=SimpleNamespace(scheme=request.scheme),
                     client=SimpleNamespace(
@@ -64,6 +65,8 @@ def endpoint(methods, model=None, authenticated=True, project=False):
                             status=422,
                         )
                 result = function(adapted, response, user, principal, data, **kwargs)
+                if isinstance(result, HttpResponse):
+                    return result
                 output = JsonResponse(result, safe=not isinstance(result, list))
                 output.cookies = response.cookies
                 output.headers["Cache-Control"] = "no-store"
