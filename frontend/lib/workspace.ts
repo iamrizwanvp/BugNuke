@@ -17,6 +17,13 @@ export type Run = {
   time: string;
   checks: Check[];
   businessCase?: CaseSpec;
+  preview_token?: string;
+  context?: {
+    source_run_id?: string;
+    mode?: string;
+    defect_id?: string | null;
+    environment_revision?: number | null;
+  };
 };
 export const suites: Record<Engine, string[]> = {
   "Web UI": ["Checkout regression", "Invoice approval"],

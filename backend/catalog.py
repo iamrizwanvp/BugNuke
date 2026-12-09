@@ -2,9 +2,6 @@
 
 import hashlib
 import json
-import os
-import tempfile
-from pathlib import Path
 from typing import Literal
 from uuid import UUID
 
@@ -13,7 +10,7 @@ from pydantic import Field, model_validator
 from sqlalchemy import text
 
 from .identity import Input, project_access, project_transaction, audit
-from .storage import data_root
+from .storage import blob_path, write_blob
 
 router = APIRouter(prefix="/api/v1/projects/{project_id}")
 Kind = Literal["module", "workflow", "requirement", "dataset", "suite", "automation"]
@@ -102,29 +99,11 @@ def resolve(conn, ref, kind, approved=False, missing_status=422):
 
 
 def source_path(project_id, digest):
-    return data_root / "automation" / str(project_id) / digest
+    return blob_path("automation", project_id, digest)
 
 
 def persist_source(project_id, source):
-    digest = hashlib.sha256(source.encode()).hexdigest()
-    destination = source_path(project_id, digest)
-    destination.parent.mkdir(parents=True, exist_ok=True, mode=0o700)
-    # Write before committing the revision. An orphan can be reconciled later.
-    fd, name = tempfile.mkstemp(dir=destination.parent)
-    try:
-        with os.fdopen(fd, "wb") as file:
-            file.write(source.encode())
-            file.flush()
-            os.fsync(file.fileno())
-        os.replace(name, destination)
-        directory = os.open(destination.parent, os.O_DIRECTORY)
-        try:
-            os.fsync(directory)
-        finally:
-            os.close(directory)
-    finally:
-        Path(name).unlink(missing_ok=True)
-    return digest
+    return write_blob("automation", project_id, source.encode())
 
 
 @router.get("/catalog")

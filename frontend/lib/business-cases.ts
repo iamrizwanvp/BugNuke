@@ -3,6 +3,7 @@ import { isEngine, type Engine } from "./workspace";
 
 export type CaseSpec = {
   revision?: number;
+  steps?: { actor: string; action: string; expected: string }[];
   module_ref?: Reference;
   workflow_ref?: Reference;
   requirement_ref?: Reference;

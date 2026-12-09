@@ -100,7 +100,20 @@ def record_observation(conn, project, run):
         "category": "observation",
         "state": "observed",
         "title": run["name"],
-        "content": f'Build {run["build"]}: expected {run["checks"][0]["expected"]}; observed {run["checks"][0]["actual"]}. Outcome: {"passed" if run["checks"][0]["passed"] else "failed"}.',
+        "content": "Build "
+        + run["build"]
+        + ". Outcome: "
+        + ("passed" if all(c["passed"] for c in run["checks"]) else "failed")
+        + ". "
+        + " ".join(
+            c["name"]
+            + ": expected "
+            + c["expected"]
+            + "; observed "
+            + c["actual"]
+            + "."
+            for c in run["checks"]
+        ),
         "source": {
             "kind": "run",
             "id": run["id"][4:],

@@ -40,7 +40,10 @@ export function CaseAuthor({
       draft.then,
       draft.rule,
       draft.source,
-    ].every((x) => x.trim()) && !draft.question.trim();
+    ].every((x) => x.trim()) &&
+    !draft.question.trim() &&
+    (!draft.steps ||
+      draft.steps.every((step) => step.action.trim() && step.expected.trim()));
   function change(key: keyof CaseSpec, value: string) {
     setDraft((d) => ({ ...d, [key]: value }));
     setReviewed(false);
@@ -167,6 +170,97 @@ export function CaseAuthor({
             )}
           </label>
         ))}
+        <section className="step-editor">
+          <b>Detailed verification steps</b>
+          {(draft.steps ?? []).map((step, index) => (
+            <div className="case-context" key={index}>
+              <label>
+                Actor for step {index + 1}
+                <input
+                  value={step.actor}
+                  maxLength={160}
+                  onChange={(e) => {
+                    setDraft((d) => ({
+                      ...d,
+                      steps: d.steps?.map((s, i) =>
+                        i === index ? { ...s, actor: e.target.value } : s,
+                      ),
+                    }));
+                    setReviewed(false);
+                  }}
+                />
+              </label>
+              <label>
+                Action for step {index + 1}
+                <textarea
+                  aria-label={"Action for step " + (index + 1)}
+                  rows={2}
+                  maxLength={600}
+                  value={step.action}
+                  onChange={(e) => {
+                    setDraft((d) => ({
+                      ...d,
+                      steps: d.steps?.map((s, i) =>
+                        i === index ? { ...s, action: e.target.value } : s,
+                      ),
+                    }));
+                    setReviewed(false);
+                  }}
+                />
+              </label>
+              <label>
+                Expected outcome for step {index + 1}
+                <textarea
+                  aria-label={"Expected outcome for step " + (index + 1)}
+                  rows={2}
+                  maxLength={600}
+                  value={step.expected}
+                  onChange={(e) => {
+                    setDraft((d) => ({
+                      ...d,
+                      steps: d.steps?.map((s, i) =>
+                        i === index ? { ...s, expected: e.target.value } : s,
+                      ),
+                    }));
+                    setReviewed(false);
+                  }}
+                />
+              </label>
+              <button
+                type="button"
+                className="text-link"
+                onClick={() => {
+                  setDraft((d) => ({
+                    ...d,
+                    steps:
+                      (d.steps?.length ?? 0) > 1
+                        ? d.steps?.filter((_, i) => i !== index)
+                        : undefined,
+                  }));
+                  setReviewed(false);
+                }}
+              >
+                Remove step
+              </button>
+            </div>
+          ))}
+          <button
+            type="button"
+            className="secondary"
+            disabled={(draft.steps?.length ?? 0) >= 50}
+            onClick={() => {
+              setDraft((d) => ({
+                ...d,
+                steps: d.steps
+                  ? [...d.steps, { actor: d.actor, action: "", expected: "" }]
+                  : [{ actor: d.actor, action: d.when, expected: d.then }],
+              }));
+              setReviewed(false);
+            }}
+          >
+            Add verification step
+          </button>
+        </section>
         <p className="hint" role="status">
           {draft.question.trim()
             ? "Needs clarification. Save this draft and confirm the rule with the workflow owner."

@@ -15,6 +15,10 @@ from starlette.middleware.trustedhost import TrustedHostMiddleware
 
 from .catalog import router as catalog_router, Reference, case_references
 from .memory import router as memory_router, record_observation
+from .results import case_view, run_view, results_query, steps
+from .retests import router as retest_router, consume, environment_revision
+from .defects import router as defect_router
+from .evidence import router as evidence_router
 from .db import engine
 from .health import router as health_router
 from .identity import (
@@ -23,6 +27,7 @@ from .identity import (
     set_scope,
     require_role,
     audit,
+    digest,
     project_transaction,
 )
 
@@ -66,7 +71,21 @@ class Payload(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
 
+class Step(Payload):
+    actor: Short = ""
+    action: Note
+    expected: Note
+
+
+class Outcome(Payload):
+    observed: Annotated[
+        str, StringConstraints(strip_whitespace=True, min_length=1, max_length=600)
+    ]
+    passed: bool
+
+
 class Case(Payload):
+    steps: list[Step] | None = Field(default=None, min_length=1, max_length=50)
     module_ref: Reference | None = None
     workflow_ref: Reference | None = None
     requirement_ref: Reference | None = None
@@ -86,6 +105,12 @@ class Case(Payload):
 
     @model_validator(mode="after")
     def approval_requires_rule(self):
+        if (
+            self.approved
+            and self.steps
+            and any(not step.action or not step.expected for step in self.steps)
+        ):
+            raise ValueError("Complete each step's action and expected outcome.")
         if self.approved and (
             self.question
             or not all(
@@ -99,6 +124,8 @@ class Case(Payload):
 
 
 class Observation(Payload):
+    preview_token: str | None = Field(default=None, max_length=100)
+    checks: list[Outcome] | None = Field(default=None, min_length=1, max_length=50)
     case_id: UUID
     revision: int = Field(ge=1)
     environment: Literal["Staging", "Sandbox"]
@@ -107,35 +134,6 @@ class Observation(Payload):
         str, StringConstraints(strip_whitespace=True, min_length=1, max_length=600)
     ]
     passed: bool
-
-
-def case_view(row):
-    return {**row.definition, "id": str(row.case_id), "revision": row.revision}
-
-
-def run_view(row):
-    case = case_view(row)
-    return {
-        "id": "MAN-" + str(row.id),
-        "name": case["title"],
-        "engine": case["engine"],
-        "environment": row.environment,
-        "build": row.build,
-        "time": row.recorded_at.isoformat(),
-        "businessCase": case,
-        "checks": [
-            {
-                "name": case["when"],
-                "expected": case["then"],
-                "actual": row.observed,
-                "passed": row.passed,
-            }
-        ],
-    }
-
-
-results_query = """SELECT m.*, c.definition FROM manual_result m
-                   JOIN case_revision c USING (project_id, case_id, revision)"""
 
 
 @app.get("/api/v1/projects/{project_id}/workspace")
@@ -235,15 +233,35 @@ def record_run(
     principal=Depends(project_access),
 ):
     require_role(principal, "maintainer", "reviewer", "author")
-    values = result.model_dump()
+    values = result.model_dump(exclude={"preview_token", "checks"})
+    outcomes = [c.model_dump() for c in result.checks] if result.checks else None
     with project_transaction(principal, "maintainer", "reviewer", "author") as conn:
         lock(conn, "run:" + str(project_id) + str(run_id))
         previous = conn.execute(
             text(results_query + " WHERE m.id=:id"), {"id": run_id}
         ).first()
         if previous:
-            if any(previous._mapping[k] != v for k, v in values.items()):
+            if previous.checks != outcomes or any(
+                previous._mapping[k] != v for k, v in values.items()
+            ):
                 raise HTTPException(409, "This run ID already has a different result.")
+            if previous.context.get("mode"):
+                token = conn.execute(
+                    text(
+                        "SELECT committed_run,user_id FROM retest_preview WHERE token_hash=:token"
+                    ),
+                    {"token": digest(result.preview_token or "")},
+                ).first()
+                if (
+                    not token
+                    or token.committed_run != run_id
+                    or token.user_id != principal["user_id"]
+                ):
+                    raise HTTPException(409, "Replay the original retest preview.")
+            elif result.preview_token:
+                raise HTTPException(
+                    409, "This result was recorded without a retest preview."
+                )
             return run_view(previous)
         source = conn.execute(
             text(
@@ -255,13 +273,36 @@ def record_run(
             raise HTTPException(
                 409, "Select an approved case revision before recording a run."
             )
+        if outcomes is not None:
+            if len(outcomes) != len(steps(source)) or result.passed != all(
+                c["passed"] for c in outcomes
+            ):
+                raise HTTPException(
+                    422,
+                    "Record one outcome per pinned step and a matching overall result.",
+                )
+        elif source.get("steps"):
+            raise HTTPException(422, "Record an outcome for each pinned step.")
+        context = (
+            consume(conn, result.preview_token, run_id, principal, result)
+            if result.preview_token
+            else {
+                "environment_revision": environment_revision(conn, result.environment)
+            }
+        )
         conn.execute(
             text(
                 """INSERT INTO manual_result
-            (project_id, id, case_id, revision, environment, build, observed, passed)
-            VALUES (:project, :id, :case_id, :revision, :environment, :build, :observed, :passed)"""
+            (project_id, id, case_id, revision, environment, build, observed, passed,checks,context)
+            VALUES (:project,:id,:case_id,:revision,:environment,:build,:observed,:passed,CAST(:checks AS jsonb),CAST(:context AS jsonb))"""
             ),
-            {**values, "project": project_id, "id": run_id},
+            {
+                **values,
+                "project": project_id,
+                "id": run_id,
+                "checks": json.dumps(outcomes),
+                "context": json.dumps(context),
+            },
         )
         audit(conn, principal, "run.recorded")
         recorded = run_view(
@@ -286,6 +327,9 @@ app.include_router(health_router)
 app.include_router(identity_router)
 app.include_router(catalog_router)
 app.include_router(memory_router)
+app.include_router(retest_router)
+app.include_router(defect_router)
+app.include_router(evidence_router)
 
 
 app.mount("/", StaticFiles(directory=site, check_dir=False), name="frontend")

@@ -57,6 +57,8 @@ import { EnvironmentSettings } from "./EnvironmentSettings";
 import { Catalog } from "./Catalog";
 import type { CatalogItem } from "../lib/catalog";
 import { Memory } from "./Memory";
+import { RunTools, type RetestPreview, type Defect } from "./RunTools";
+import { Defects } from "./Defects";
 const engineInfo = {
   "Web UI": { icon: Monitor, tool: "Playwright", shade: "blue" },
   "Mobile App": { icon: Smartphone, tool: "Appium", shade: "orchid" },
@@ -75,7 +77,13 @@ const sections = [
 type Section = (typeof sections)[number]["name"] | "Settings";
 type Sheet =
   | { type: "run"; run: Run }
-  | { type: "new"; suite?: string; engine?: Engine; spec?: CaseSpec }
+  | {
+      type: "new";
+      suite?: string;
+      engine?: Engine;
+      spec?: CaseSpec;
+      preview?: RetestPreview;
+    }
   | { type: "author"; existing?: CaseSpec }
   | { type: "search" }
   | null;
@@ -195,23 +203,51 @@ function ManualForm({
 }: {
   environment: Environment;
   live: boolean;
-  initial: { suite?: string; engine?: Engine; spec?: CaseSpec };
+  initial: {
+    suite?: string;
+    engine?: Engine;
+    spec?: CaseSpec;
+    preview?: RetestPreview;
+  };
   save: (r: Run) => void;
 }) {
   const [engine, setEngine] = useState<Engine>(initial.engine ?? "Web UI");
   const [name, setName] = useState(initial.suite ?? suites[engine][0]);
-  const [runId] = useState(() => "MAN-" + crypto.randomUUID());
+  const effectiveEnvironment =
+    initial.preview?.manifest.environment ?? environment;
+  const [runId] = useState(
+    () => "MAN-" + (initial.preview?.run_id ?? crypto.randomUUID()),
+  );
   function submit(e: FormEvent<HTMLFormElement>) {
     e.preventDefault();
     const data = new FormData(e.currentTarget);
-    const expected = String(data.get("expected")).trim(),
-      actual = String(data.get("actual")).trim();
+    const detailed = initial.spec?.steps;
+    const expected = initial.spec?.then ?? String(data.get("expected")).trim();
+    const actual = detailed?.length
+      ? "Step outcomes recorded"
+      : String(data.get("actual")).trim();
     if (!expected || !actual) return;
+    const recordedChecks = detailed?.length
+      ? detailed.map((step, index) => ({
+          name: step.action,
+          expected: step.expected,
+          actual: String(data.get("observed-" + index)).trim(),
+          passed: data.get("outcome-" + index) === "Passed",
+        }))
+      : [
+          {
+            name: initial.spec?.when ?? "Manual verification",
+            expected,
+            actual,
+            passed: data.get("verdict") === "Passed",
+          },
+        ];
     save({
       id: runId,
       name,
       engine,
-      environment,
+      environment: effectiveEnvironment,
+      preview_token: initial.preview?.token,
       build: live
         ? String(data.get("build")).trim()
         : environment === "Staging"
@@ -219,20 +255,13 @@ function ManualForm({
           : "2.9.0-dev",
       time: new Date().toISOString(),
       businessCase: initial.spec,
-      checks: [
-        {
-          name: initial.spec?.when ?? "Manual verification",
-          expected,
-          actual,
-          passed: data.get("verdict") === "Passed",
-        },
-      ],
+      checks: recordedChecks,
     });
   }
   return (
     <form onSubmit={submit}>
       <p className="hint">
-        Record a manual check in {environment}.{" "}
+        Record a manual check in {effectiveEnvironment}.{" "}
         {live
           ? "The server stores the observation with the approved case revision."
           : "Results are saved in this browser."}
@@ -270,6 +299,8 @@ function ManualForm({
           Build under test
           <input
             name="build"
+            defaultValue={initial.preview?.manifest.build}
+            readOnly={!!initial.preview}
             maxLength={160}
             required
             pattern=".*\S.*"
@@ -287,35 +318,68 @@ function ManualForm({
           </small>
         </div>
       )}
-      <label>
-        Expected result
-        <input
-          name="expected"
-          defaultValue={initial.spec?.then}
-          readOnly={!!initial.spec}
-          required
-          maxLength={300}
-          pattern=".*\S.*"
-          placeholder="What should happen?"
-        />
-      </label>
-      <label>
-        Observed result
-        <input
-          name="actual"
-          required
-          maxLength={300}
-          pattern=".*\S.*"
-          placeholder="What did you observe?"
-        />
-      </label>
-      <label>
-        Outcome
-        <select name="verdict">
-          <option>Passed</option>
-          <option>Failed</option>
-        </select>
-      </label>
+      {initial.spec?.steps?.length ? (
+        initial.spec.steps.map((step, index) => (
+          <fieldset className="manual-step" key={index}>
+            <legend>
+              Step {index + 1} · {step.actor || initial.spec?.actor}
+            </legend>
+            <b>{step.action}</b>
+            <p>Expected {step.expected}</p>
+            <label>
+              Observed result for step {index + 1}
+              <input
+                name={"observed-" + index}
+                required
+                maxLength={600}
+                pattern=".*\S.*"
+              />
+            </label>
+            <label>
+              Outcome for step {index + 1}
+              <select name={"outcome-" + index} required defaultValue="">
+                <option value="" disabled>
+                  Choose outcome
+                </option>
+                <option>Passed</option>
+                <option>Failed</option>
+              </select>
+            </label>
+          </fieldset>
+        ))
+      ) : (
+        <>
+          <label>
+            Expected result
+            <input
+              name="expected"
+              defaultValue={initial.spec?.then}
+              readOnly={!!initial.spec}
+              required
+              maxLength={300}
+              pattern=".*\S.*"
+              placeholder="What should happen?"
+            />
+          </label>
+          <label>
+            Observed result
+            <input
+              name="actual"
+              required
+              maxLength={300}
+              pattern=".*\S.*"
+              placeholder="What did you observe?"
+            />
+          </label>
+          <label>
+            Outcome
+            <select name="verdict">
+              <option>Passed</option>
+              <option>Failed</option>
+            </select>
+          </label>
+        </>
+      )}
       <button className="primary" type="submit">
         <Check size={16} />
         Save result
@@ -330,6 +394,7 @@ export function Workspace() {
     [menu, setMenu] = useState(false),
     [module, setModule] = useState<Engine | "All">("All"),
     [search, setSearch] = useState(""),
+    [defects, setDefects] = useState<Defect[]>([]),
     [catalog, setCatalog] = useState<CatalogItem[]>([]),
     [businessCases, setBusinessCases] = useState<CaseSpec[]>([]),
     [session, setSession] = useState<Session | null>(null),
@@ -357,9 +422,13 @@ export function Workspace() {
           const entries = await request<CatalogItem[]>(
             "/projects/" + chosen + "/catalog",
           );
+          const defectEntries = await request<Defect[]>(
+            "/projects/" + chosen + "/defects",
+          );
           if (active) {
             setSession(current);
             setProjectId(chosen);
+            setDefects(defectEntries);
             setCatalog(entries);
             setBusinessCases(data.cases);
             setManual(data.runs);
@@ -424,6 +493,7 @@ export function Workspace() {
       );
       setSession(current);
       setProjectId(id);
+      setDefects(await request<Defect[]>("/projects/" + id + "/defects"));
       setCatalog(entries);
       setBusinessCases(data.cases);
       setManual(data.runs);
@@ -543,9 +613,19 @@ export function Workspace() {
         >
           <s.icon size={19} />
           {s.name}
-          {s.name === "Defects" && failures.length > 0 && (
-            <span className="count">{failures.length}</span>
-          )}
+          {s.name === "Defects" &&
+            (live
+              ? defects.filter((d) => !["closed", "rejected"].includes(d.state))
+                  .length
+              : failures.length) > 0 && (
+              <span className="count">
+                {live
+                  ? defects.filter(
+                      (d) => !["closed", "rejected"].includes(d.state),
+                    ).length
+                  : failures.length}
+              </span>
+            )}
         </button>
       ))}
       <div className="nav-base">
@@ -871,15 +951,35 @@ export function Workspace() {
               )}
             </section>
           )}
-          {section === "Defects" && (
-            <section className="panel full">
-              <h2>Failures to investigate</h2>
-              <p className="hint">
-                Open a failed run to compare its expected and observed results.
-              </p>
-              <RunRows runs={failures} open={open} />
-            </section>
-          )}
+          {section === "Defects" &&
+            (selected ? (
+              <Defects
+                project={selected}
+                items={defects}
+                runs={manual}
+                reload={async () =>
+                  setDefects(
+                    await request<Defect[]>(
+                      "/projects/" + selected.id + "/defects",
+                    ),
+                  )
+                }
+                open={open}
+              />
+            ) : (
+              <>
+                {section === "Defects" && (
+                  <section className="panel full">
+                    <h2>Failures to investigate</h2>
+                    <p className="hint">
+                      Open a failed run to compare its expected and observed
+                      results.
+                    </p>
+                    <RunRows runs={failures} open={open} />
+                  </section>
+                )}
+              </>
+            ))}
           {section === "Reports" && (
             <section className="panel full">
               <h2>Release report · {build}</h2>
@@ -1196,6 +1296,31 @@ export function Workspace() {
                   </div>
                 ))}
               </div>
+              {live && selected && (
+                <RunTools
+                  key={sheet.run.id}
+                  run={sheet.run}
+                  project={selected.id}
+                  canWrite={canWrite}
+                  defects={defects}
+                  changed={async () =>
+                    setDefects(
+                      await request<Defect[]>(
+                        "/projects/" + selected.id + "/defects",
+                      ),
+                    )
+                  }
+                  start={(preview) =>
+                    setSheet({
+                      type: "new",
+                      spec: preview.selected_case,
+                      engine: preview.selected_case.engine,
+                      suite: preview.selected_case.title,
+                      preview,
+                    })
+                  }
+                />
+              )}
               <p className="hint break">
                 {sheet.run.id} · {new Date(sheet.run.time).toLocaleString()}
               </p>

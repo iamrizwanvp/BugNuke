@@ -1,6 +1,7 @@
 """Verify persistence against an isolated Compose project on a disposable host."""
 
 import hashlib
+import base64
 import json
 import os
 import subprocess
@@ -110,6 +111,78 @@ assert status == 200 and environment["credential_configured"]
 assert "CI-synthetic-credential" not in json.dumps(environment)
 
 
+# Preserve linked failure, reproduction, fix and evidence across service replacement.
+defect_id, evidence_id = str(uuid4()), str(uuid4())
+status, defect = request(
+    prefix + "/defects/" + defect_id,
+    {"source_run_id": run_id, "title": "Review bypass"},
+)
+assert status == 200, defect
+status, defect = request(
+    prefix + "/defects/" + defect_id + "/review",
+    {"revision": 1, "state": "open"},
+    "POST",
+)
+assert status == 200, defect
+image = base64.b64decode(
+    "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+jRZkAAAAASUVORK5CYII="
+)
+with opener.open(
+    Request(
+        base + prefix + "/runs/" + run_id + "/evidence/" + evidence_id,
+        data=image,
+        method="PUT",
+        headers={"Content-Type": "image/png", "x-csrf-token": csrf},
+    ),
+    timeout=12,
+) as response:
+    assert response.status == 200
+case.update(revision=1, then="Pending reviewed approval")
+assert request(prefix + "/cases/" + case_id, case)[0] == 200
+linked_results = []
+for mode, passed in (("reproduce", False), ("verify_fix", True)):
+    status, preview = request(
+        prefix + "/runs/" + run_id + "/retest-preview",
+        {
+            "mode": mode,
+            "environment": "Staging",
+            "build": "compose-fix",
+            "defect_id": defect_id,
+        },
+        "POST",
+    )
+    assert status == 200, preview
+    target_id = str(uuid4())
+    assert (
+        request(
+            prefix + "/runs/" + run_id + "/retest-start",
+            {"preview_token": preview["token"], "run_id": target_id},
+            "POST",
+        )[0]
+        == 200
+    )
+    status, result = request(
+        prefix + "/manual-runs/" + target_id,
+        {
+            "case_id": case_id,
+            "revision": preview["selected_case"]["revision"],
+            "environment": "Staging",
+            "build": "compose-fix",
+            "observed": "Pending" if passed else "Approved",
+            "passed": passed,
+            "preview_token": preview["token"],
+        },
+    )
+    assert status == 200, result
+    linked_results.append(result)
+status, defect = request(
+    prefix + "/defects/" + defect_id + "/review",
+    {"revision": 2, "state": "verified", "verification_run_id": target_id},
+    "POST",
+)
+assert status == 200, defect
+
+
 fixture = "container-persistence-fixture.txt"
 content = b"BugNuke artifact persistence fixture"
 digest = hashlib.sha256(content).hexdigest()
@@ -134,6 +207,16 @@ status, workspace = request(prefix + "/workspace")
 assert status == 200
 historical = next(r for r in workspace["runs"] if r["id"] == "MAN-" + run_id)
 assert historical == recorded
+assert len(workspace["runs"]) == 3
+for retained in linked_results:
+    assert next(r for r in workspace["runs"] if r["id"] == retained["id"]) == retained
+assert request(prefix + "/defects")[1] == [defect]
+assert len(request(prefix + "/defects/" + defect_id + "/revisions")[1]) == 3
+with opener.open(
+    base + prefix + "/evidence/" + evidence_id + "/content", timeout=12
+) as response:
+    assert response.read() == image
+
 actual = command(
     "exec",
     "-T",

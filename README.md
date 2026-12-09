@@ -1,6 +1,6 @@
 # BugNuke
 
-BugNuke is a QA workspace for web, Android, API and performance testing. This first server-backed milestone supports one local ERP project. It stores business-rule cases, approvals and manual results in PostgreSQL and serves the Next.js dashboard through FastAPI.
+BugNuke is a QA workspace for web, Android, API and performance testing. The current server workspace supports organizations, projects and reviewed manual QA. It stores business-rule cases, approvals and manual results in PostgreSQL and serves the Next.js dashboard through FastAPI.
 
 ## Start the local workspace
 
@@ -11,7 +11,7 @@ export BUGNUKE_DB_PASSWORD="$(openssl rand -hex 24)"
 docker compose up --build
 ```
 
-Open http://localhost:8000. Keep the same password for subsequent starts with the same volume. The database uses a named volume and the application listens on the host's loopback interface. This milestone is for a trusted local developer. Multi-user authentication, AI generation and automated engine dispatch are future work.
+Open http://localhost:8000. Keep the same password for subsequent starts with the same volume. The database uses a named volume and the application listens on the host's loopback interface. This milestone is for a trusted local developer. AI generation and automated engine dispatch are future phases.
 
 ## Record a real result
 
@@ -35,7 +35,7 @@ alembic -c backend/alembic.ini upgrade head
 uvicorn backend.app:app --host 127.0.0.1 --port 8000
 ```
 
-The local API documentation is at http://localhost:8000/docs. Use `GET /api/v1/workspace` to read the case heads and runs, `PUT /api/v1/cases/{uuid}` to save a revision, and `PUT /api/v1/manual-runs/{uuid}` to record a result. The API validates approval, rejects stale edits and binds a result to a stored approved revision. Replaying an identical submission preserves its identity.
+The local API documentation is at http://localhost:8000/docs. After signing in, use `GET /api/v1/projects/{project}/workspace` to read the case heads and runs, `PUT /api/v1/projects/{project}/cases/{uuid}` to save a revision, and `PUT /api/v1/projects/{project}/manual-runs/{uuid}` to record a result. The API validates approval, rejects stale edits and binds a result to a stored approved revision. Replaying an identical submission preserves its identity.
 
 ## Frontend demo
 
@@ -86,3 +86,11 @@ Automation source is retained on the private artifact volume by digest. It is re
 **Project memory** lets authors propose sourced rules, reviewers confirm or reject them, and teams inspect the full revision history. A business-rule proposal cites an approved requirement revision. A confirmed entry can be superseded by a reviewed successor. Competing successors are checked against the exact predecessor revision.
 
 The default search returns current confirmed entries. Test outcomes are retained as observed entries, including historical results migrated from the local workspace. Recording a manual result writes its observation in the same transaction. A replay preserves that observation's identity. Observations keep their case, build and outcome context and cannot be confirmed as business rules through the review endpoint.
+
+## Manual evidence, defects and retests
+
+Cases can contain ordered actor/action/expected steps. Recording a run requires an observed outcome for every step. The result retains the exact approved revision and its expectations. Attach PNG/JPEG/WebP screenshots up to 5 MiB or WebM clips up to 20 MiB from the result dialog. Evidence is stored privately on the Linux data volume and checked by digest on download; upload failure leaves the recorded outcome intact.
+
+From a failed result, create a defect draft and review it in **Defects**. Preview **Reproduce original** to use the old case revision, or **Verify fix** to use the current approved case. Both previews pin the build, environment revision and optional defect. Start within ten minutes; an already started manual session can finish later. Changes before starting require a new preview. A passing fix result can support reviewer verification; closure is a separate reviewer action. Original failures, retest lineage and all defect revisions remain available.
+
+This phase records testing performed manually in the ERP. Automated execution, automatic video recording, resumable runner uploads and evidence retention policies belong to the runner and reporting phases.

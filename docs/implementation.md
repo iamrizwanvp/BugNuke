@@ -152,3 +152,18 @@ The local suite contains eleven backend tests. Memory works with AI disabled. Au
 Commit 9f7ff6027c3a97e39e2273e9d3e06f15e752171b passed both jobs. [GitHub verification](https://github.com/iamrizwanvp/BugNuke/actions/runs/48231558172)
 
 Eleven backend tests and the upgrade fixture passed. Tests exercised confirmation, duplicate review, atomic supersession, a competing predecessor conflict, rejection, historical revision retrieval, default confirmed-only search, observation deduplication and cross-project denial. Existing run observations were retained during migration. The frontend built and type-checked successfully.
+
+## Phase 3C · Manual history, evidence and defect cycle
+
+- [x] Add ordered actor/action/expected steps and require a recorded outcome for every step.
+- [x] Keep failed results immutable while attaching bounded private screenshot/video evidence.
+- [x] Draft and review a defect from a failure, retaining every decision revision.
+- [x] Preview original-revision reproduction and current-approved-revision fix verification.
+- [x] Pin environment settings, build and optional defect, reject stale previews and reserve a single manual run at start.
+- [x] Allow an already started manual retest to finish after the preview window.
+- [x] Require a linked passing fix result before verification and a separate reviewer action for closure.
+- [x] Verify duplicate completion, three distinct historical runs and cross-project evidence denial locally.
+- [ ] Observe container recreation retaining all three runs, defect history and uploaded evidence on GitHub.
+- [ ] Walk through the authored case and actual ERP manually in a named pilot environment.
+
+Twelve backend tests and the legacy upgrade fixture passed locally. Frontend production build and type checks passed. The container fixture now exercises linked retests and evidence persistence. The editor/result/defect interfaces are implemented; a dedicated visual walkthrough remains pending. This phase supports human-recorded outcomes and attachments. Automatic recording, runner evidence sessions and retention remain later phases.

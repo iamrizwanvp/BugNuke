@@ -101,8 +101,29 @@ export function saveManualRun(run: Run) {
       revision: spec.revision,
       environment: run.environment,
       build: run.build,
-      observed: check.actual,
-      passed: check.passed,
+      observed: spec.steps?.length ? "Step outcomes recorded" : check.actual,
+      passed: run.checks.every((c) => c.passed),
+      checks: spec.steps?.length
+        ? run.checks.map((c) => ({ observed: c.actual, passed: c.passed }))
+        : undefined,
+      preview_token: run.preview_token,
     },
   );
+}
+
+export async function uploadEvidence(path: string, file: File) {
+  const response = await fetch("/api/v1" + path, {
+    method: "PUT",
+    body: file,
+    headers: { "Content-Type": file.type, "x-csrf-token": csrf },
+  });
+  if (!response.ok) {
+    const error = await response.json().catch(() => null);
+    throw new Error(
+      typeof error?.detail === "string"
+        ? error.detail
+        : "Evidence upload failed.",
+    );
+  }
+  return response.json();
 }
