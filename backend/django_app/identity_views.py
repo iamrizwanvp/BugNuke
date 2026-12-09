@@ -5,7 +5,7 @@ from functools import wraps
 import hmac
 from types import SimpleNamespace
 from uuid import uuid4
-from django.db import connection, transaction
+from django.db import IntegrityError, connection, transaction
 from django.db.models import F
 from django.db.models.functions import Now
 from django.db.models.lookups import IsNull
@@ -13,6 +13,7 @@ from .models import (
     AppSession,
     AppUser,
     AuditEvent,
+    Organization,
     OrganizationMember,
     Project,
     ProjectEnvironment,
@@ -173,7 +174,39 @@ def endpoint(methods, model=None, authenticated=True, project=False, raw=False, 
 
 @endpoint(["POST"], service.Registration, authenticated=False)
 def register(request, response, user, principal, data):
-    return service.register(data, request, response)
+    if not service.throttle(request, data.email):
+        raise HTTPException(429, "Too many sign-in attempts. Try again in 15 minutes.")
+    encoded = service.password_hash(data.password)
+    try:
+        with runtime_transaction():
+            with connection.cursor() as cursor:
+                cursor.execute("SELECT pg_advisory_xact_lock(1276001)")
+            if AppUser.objects.exists():
+                organization = Organization.objects.create(id=uuid4(), name=data.organization)
+                organization_id = organization.id
+                project = Project.objects.create(
+                    id=uuid4(), organization_id=organization_id, name="ERP workspace"
+                )
+                project_id = project.id
+            else:
+                organization_id, project_id = service.LEGACY_ORG, service.LEGACY_PROJECT
+                Organization.objects.filter(id=organization_id).update(name=data.organization)
+            account = AppUser.objects.create(
+                id=uuid4(), email=data.email, name=data.name, password_hash=encoded
+            )
+            OrganizationMember.objects.create(organization_id=organization_id, user_id=account.id)
+            ProjectMember.objects.create(project_id=project_id, user_id=account.id, role="maintainer")
+            with connection.cursor() as cursor:
+                cursor.execute("SELECT set_config('bugnuke.project', %s, true)", [str(project_id)])
+            AuditEvent.objects.create(
+                user_id=account.id, project_id=project_id, action="account.registered"
+            )
+            token, fields = service.new_session(account.id)
+            AppSession.objects.create(**fields)
+    except IntegrityError:
+        raise HTTPException(409, "This email cannot be registered. Try signing in.") from None
+    service.set_session_cookie(response, token, request.url.scheme == "https")
+    return {"csrf": fields["csrf"]}
 
 
 @endpoint(["POST"], service.Credentials, authenticated=False)

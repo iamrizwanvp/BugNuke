@@ -310,3 +310,7 @@ Project maintainers now assign roles through a Django ORM upsert keyed by projec
 ### Django ORM sign-in
 
 Sign-in reads the account and replaces its session through Django ORM under the restricted database role. The shared rate limiter, password verification, and cookie settings remain in use. The sign-in regression test verifies that invalid credentials preserve the existing session and successful sign-in revokes the old cookie. All 23 backend tests and the legacy PostgreSQL upgrade witness passed locally.
+
+### Django ORM account registration
+
+Registration writes the account, memberships, audit event and session through Django ORM in one PostgreSQL transaction. The advisory lock still serializes first-account provisioning. The legacy upgrade witness verified that the first owner can access existing cases and historical results. All 23 backend tests passed on a fresh disposable database.

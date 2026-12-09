@@ -6,13 +6,12 @@ import hmac
 import secrets
 from datetime import datetime, timedelta, timezone
 from typing import Annotated, Literal
-from uuid import UUID, uuid4
+from uuid import UUID
 
 from .errors import HTTPException
 from pydantic import BaseModel, ConfigDict, Field, SecretStr, field_validator
 from urllib.parse import urlsplit
 from sqlalchemy import text
-from sqlalchemy.exc import IntegrityError
 
 from .db import engine
 
@@ -150,17 +149,6 @@ def set_session_cookie(response, token, secure):
     response.headers["Cache-Control"] = "no-store"
 
 
-def issue_session(conn, user_id, response, secure):
-    token, fields = new_session(user_id)
-    conn.execute(
-        text("""INSERT INTO app_session(token_hash,user_id,csrf,expires_at)
-                VALUES (:token_hash,:user_id,:csrf,:expires_at)"""),
-        fields,
-    )
-    set_session_cookie(response, token, secure)
-    return fields["csrf"]
-
-
 def throttle(request, email):
     # A shared DB window survives restarts and is bounded per peer and account.
     keys = [
@@ -181,59 +169,6 @@ def throttle(request, email):
                 # Return after commit so blocked requests keep their counter.
                 return False
     return True
-
-
-def register(data: Registration, request, response):
-    if not throttle(request, data.email):
-        raise HTTPException(429, "Too many sign-in attempts. Try again in 15 minutes.")
-    uid, org, project = uuid4(), uuid4(), uuid4()
-    encoded = password_hash(data.password)
-    try:
-        with engine.begin() as conn:
-            conn.execute(text("SELECT pg_advisory_xact_lock(1276001)"))
-            first = not conn.execute(
-                text("SELECT EXISTS(SELECT 1 FROM app_user)")
-            ).scalar_one()
-            if first:
-                org, project = LEGACY_ORG, LEGACY_PROJECT
-                conn.execute(
-                    text("UPDATE organization SET name=:name WHERE id=:id"),
-                    {"name": data.organization, "id": org},
-                )
-            else:
-                conn.execute(
-                    text("INSERT INTO organization VALUES (:id,:name)"),
-                    {"id": org, "name": data.organization},
-                )
-                conn.execute(
-                    text("INSERT INTO project VALUES (:id,:org,'ERP workspace')"),
-                    {"id": project, "org": org},
-                )
-            conn.execute(
-                text("INSERT INTO app_user VALUES (:id,:email,:name,:password)"),
-                {
-                    "id": uid,
-                    "email": data.email,
-                    "name": data.name,
-                    "password": encoded,
-                },
-            )
-            conn.execute(
-                text("INSERT INTO org_member VALUES (:org,:user)"),
-                {"org": org, "user": uid},
-            )
-            conn.execute(
-                text("INSERT INTO project_member VALUES (:project,:user,'maintainer')"),
-                {"project": project, "user": uid},
-            )
-            set_scope(conn, project)
-            audit(conn, {"user_id": uid, "project_id": project}, "account.registered")
-            csrf = issue_session(conn, uid, response, request.url.scheme == "https")
-    except IntegrityError:
-        raise HTTPException(
-            409, "This email cannot be registered. Try signing in."
-        ) from None
-    return {"csrf": csrf}
 
 
 class Environment(Input):
