@@ -52,3 +52,27 @@ class AppSession(models.Model):
     class Meta:
         managed = False
         db_table = "app_session"
+
+
+class AuditEvent(models.Model):
+    id = models.BigAutoField(primary_key=True)
+    project = models.ForeignKey(Project, on_delete=models.DO_NOTHING)
+    action = models.TextField()
+    created_at = models.DateTimeField()
+
+    class Meta:
+        managed = False
+        db_table = "audit_event"
+
+
+class ProjectEnvironment(models.Model):
+    pk = models.CompositePrimaryKey("project_id", "name", "revision")
+    project = models.ForeignKey(Project, on_delete=models.DO_NOTHING)
+    name = models.TextField()
+    revision = models.IntegerField()
+    base_url = models.TextField()
+    secret = models.BinaryField(null=True)
+
+    class Meta:
+        managed = False
+        db_table = "project_environment"

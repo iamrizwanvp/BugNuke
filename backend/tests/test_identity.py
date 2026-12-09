@@ -71,6 +71,7 @@ class IdentityTests(unittest.TestCase):
             200,
         )
         self.assertEqual(other.get(prefix + "/workspace").status_code, 200)
+        self.assertEqual(other.get(prefix + "/audit").status_code, 403)
         denied = other.get(second + "/workspace")
         self.assertEqual(denied.status_code, 404)
         self.assertEqual(denied.json(), {"detail": "Project unavailable."})
@@ -89,6 +90,14 @@ class IdentityTests(unittest.TestCase):
             200,
         )
         owner.put(member_url, json={"email": other_email, "role": "reviewer"})
+        audit = other.get(prefix + "/audit")
+        self.assertEqual(audit.status_code, 200)
+        self.assertEqual(audit.json()[0]["action"], "membership.changed")
+        self.assertEqual(other.get(second + "/audit").status_code, 404)
+        self.assertEqual(
+            [entry["action"] for entry in owner.get(second + "/audit").json()],
+            ["project.created"],
+        )
         self.assertEqual(
             other.put(
                 prefix + "/cases/" + draft_id, json={**case, "revision": 1}
@@ -179,6 +188,17 @@ class IdentityTests(unittest.TestCase):
                 },
             ).status_code,
             200,
+        )
+        settings = client.get(prefix + "/environments")
+        self.assertEqual(settings.status_code, 200)
+        self.assertEqual(
+            settings.json(),
+            [{
+                "name": "Staging",
+                "revision": 2,
+                "base_url": "https://erp.example.invalid",
+                "credential_configured": True,
+            }],
         )
         unsafe = client.put(
             prefix + "/environments",

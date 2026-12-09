@@ -7,7 +7,8 @@ from types import SimpleNamespace
 from django.db import connection, transaction
 from django.db.models import F
 from django.db.models.functions import Now
-from .models import AppSession, ProjectMember
+from django.db.models.lookups import IsNull
+from .models import AppSession, AuditEvent, ProjectEnvironment, ProjectMember
 from django.http import JsonResponse, HttpResponse
 from pydantic import ValidationError
 from backend.errors import HTTPException
@@ -20,6 +21,28 @@ def identity_read_transaction():
         with connection.cursor() as cursor:
             cursor.execute("SET LOCAL ROLE bugnuke_runtime")
         yield
+
+
+@contextmanager
+def project_read_transaction(principal, *roles):
+    project_id = principal["project_id"]
+    with identity_read_transaction():
+        with connection.cursor() as cursor:
+            # Django has no FOR SHARE option. Keep the shared membership lock
+            # until the scoped query has been evaluated.
+            cursor.execute(
+                "SELECT role FROM project_member WHERE project_id=%s AND user_id=%s FOR SHARE",
+                [project_id, principal["user_id"]],
+            )
+            membership = cursor.fetchone()
+            if membership is None:
+                raise HTTPException(404, "Project unavailable.")
+            if roles:
+                service.require_role({"role": membership[0]}, *roles)
+            cursor.execute(
+                "SELECT set_config('bugnuke.project', %s, true)", [str(project_id)]
+            )
+        yield project_id
 
 
 def authenticate(request):
@@ -191,13 +214,31 @@ def members(request, response, user, principal, data, project_id):
 
 @endpoint(["GET"], project=True)
 def audit(request, response, user, principal, data, project_id):
-    return service.audit_history(project_id, principal)
+    roles = ("maintainer", "reviewer")
+    service.require_role(principal, *roles)
+    with project_read_transaction(principal, *roles) as scoped_project:
+        return list(
+            AuditEvent.objects.filter(project_id=scoped_project)
+            .order_by("-id")
+            .values("action", "created_at")[:100]
+        )
 
 
 @endpoint(["GET", "PUT"], project=True)
 def environments(request, response, user, principal, data, project_id):
     if request.method == "GET":
-        return service.environments(project_id, principal)
+        with project_read_transaction(principal) as scoped_project:
+            return list(
+                ProjectEnvironment.objects.filter(project_id=scoped_project)
+                .order_by("name", "-revision")
+                .distinct("name")
+                .values(
+                    "name",
+                    "revision",
+                    "base_url",
+                    credential_configured=IsNull(F("secret"), False),
+                )
+            )
     try:
         parsed = service.Environment.model_validate_json(request.body)
     except ValidationError as error:

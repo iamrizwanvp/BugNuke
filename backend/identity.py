@@ -329,22 +329,6 @@ def membership(project_id: UUID, data: Membership, principal):
     return {"status": "updated"}
 
 
-def audit_history(project_id: UUID, principal):
-    require_role(principal, "maintainer", "reviewer")
-    with project_transaction(principal, "maintainer", "reviewer") as conn:
-        set_scope(conn, project_id)
-        rows = (
-            conn.execute(
-                text(
-                    "SELECT action,created_at FROM audit_event ORDER BY id DESC LIMIT 100"
-                )
-            )
-            .mappings()
-            .all()
-        )
-    return [dict(row) for row in rows]
-
-
 class Environment(Input):
     name: Literal["Staging", "Sandbox"]
     base_url: str = Field(min_length=1, max_length=2048)
@@ -374,21 +358,6 @@ class Environment(Input):
         if value and len(value.get_secret_value()) > 8192:
             raise ValueError("Credential is too long.")
         return value
-
-
-def environments(project_id: UUID, principal):
-    with project_transaction(principal) as conn:
-        rows = (
-            conn.execute(
-                text(
-                    """SELECT DISTINCT ON (name) name,revision,base_url,secret IS NOT NULL AS credential_configured
-            FROM project_environment ORDER BY name,revision DESC"""
-                )
-            )
-            .mappings()
-            .all()
-        )
-    return [dict(row) for row in rows]
 
 
 def environment(project_id: UUID, data: Environment, principal):

@@ -278,3 +278,9 @@ Django system checks, the legacy upgrade witness, and all 18 backend tests passe
 Authenticated requests now look up the hashed session cookie and its account through Django ORM under the PostgreSQL runtime role. Expiration is evaluated in PostgreSQL and write requests still require a matching CSRF token. Session issuance, rotation and revocation continue to use their existing transactions.
 
 Django system checks, the legacy upgrade witness, and all 19 backend tests passed on disposable PostgreSQL 18. The session regression test rejects an expired cookie for both session reads and rotation.
+
+### Django ORM project settings and audit reads
+
+Environment settings list the latest revision for each environment and project audit history retains its role check and most recent 100 events. Both ORM queries hold the existing shared membership lock, set the PostgreSQL runtime role and project scope for the transaction, and filter by the active project. Environment reads select only a credential-presence flag.
+
+Django system checks, the legacy upgrade witness, and all 19 backend tests passed on disposable PostgreSQL 18. The identity regression checks audit access across roles and projects, and verifies that settings return the latest revision and credential-presence flag.
