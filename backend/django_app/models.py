@@ -37,6 +37,7 @@ class ProjectMember(models.Model):
 class AppUser(models.Model):
     id = models.UUIDField(primary_key=True)
     email = models.TextField(unique=True)
+    password_hash = models.TextField()
     name = models.TextField()
 
     class Meta:

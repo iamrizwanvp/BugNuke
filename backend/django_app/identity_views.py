@@ -178,7 +178,23 @@ def register(request, response, user, principal, data):
 
 @endpoint(["POST"], service.Credentials, authenticated=False)
 def login(request, response, user, principal, data):
-    return service.login(data, request, response)
+    if not service.throttle(request, data.email):
+        raise HTTPException(429, "Too many sign-in attempts. Try again in 15 minutes.")
+    with runtime_transaction():
+        account = (
+            AppUser.objects.filter(email=data.email).values("id", "password_hash").first()
+        )
+        password_hash = account["password_hash"] if account else service.DUMMY_PASSWORD
+        password_matches = service.verify_password(data.password, password_hash)
+        if account is None or not password_matches:
+            raise HTTPException(401, "Email or password is incorrect.")
+        old = request.cookies.get(service.COOKIE)
+        if old:
+            AppSession.objects.filter(token_hash=service.digest(old)).delete()
+        token, fields = service.new_session(account["id"])
+        AppSession.objects.create(**fields)
+    service.set_session_cookie(response, token, request.url.scheme == "https")
+    return {"csrf": fields["csrf"]}
 
 
 @endpoint(["GET"])

@@ -11,13 +11,33 @@ from backend.django_app.asgi import application as app
 from backend.django_app.models import AuditEvent
 from backend.db import engine
 from backend.identity import COOKIE, digest, set_scope
-from support import account
+from support import PASSWORD, account
 
 
 @unittest.skipUnless(
     os.environ.get("BUGNUKE_TEST_DB") == "1", "requires a disposable migrated database"
 )
 class IdentityTests(unittest.TestCase):
+    def test_login_replaces_existing_session_only_with_valid_credentials(self):
+        client, email, _ = account()
+        original = client.cookies.get(COOKIE)
+        rejected = client.post(
+            "/api/v1/auth/login", json={"email": email, "password": "incorrect-passphrase"}
+        )
+        self.assertEqual(rejected.status_code, 401)
+        self.assertEqual(client.get("/api/v1/auth/session").status_code, 200)
+        accepted = client.post(
+            "/api/v1/auth/login", json={"email": email, "password": PASSWORD}
+        )
+        self.assertEqual(accepted.status_code, 200)
+        self.assertNotEqual(client.cookies.get(COOKIE), original)
+        self.assertEqual(
+            client.get("/api/v1/auth/session").json()["csrf"], accepted.json()["csrf"]
+        )
+        expired = TestClient(app, base_url="http://localhost")
+        expired.cookies.set(COOKIE, original)
+        self.assertEqual(expired.get("/api/v1/auth/session").status_code, 401)
+
     def test_concurrent_environment_edits_create_one_revision_and_audit_event(self):
         owner, _, project = account()
         prefix = "/api/v1/projects/" + project["id"]

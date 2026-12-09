@@ -236,34 +236,6 @@ def register(data: Registration, request, response):
     return {"csrf": csrf}
 
 
-def login(data: Credentials, request, response):
-    if not throttle(request, data.email):
-        raise HTTPException(429, "Too many sign-in attempts. Try again in 15 minutes.")
-    with engine.begin() as conn:
-        user = (
-            conn.execute(
-                text("SELECT * FROM app_user WHERE email=:email"), {"email": data.email}
-            )
-            .mappings()
-            .first()
-        )
-        if not verify_password(
-            data.password, user["password_hash"] if user else DUMMY_PASSWORD
-        ):
-            raise HTTPException(401, "Email or password is incorrect.")
-        old = request.cookies.get(COOKIE)
-        if old:
-            conn.execute(
-                text("DELETE FROM app_session WHERE token_hash=:token"),
-                {"token": digest(old)},
-            )
-        return {
-            "csrf": issue_session(
-                conn, user["id"], response, request.url.scheme == "https"
-            )
-        }
-
-
 class Environment(Input):
     name: Literal["Staging", "Sandbox"]
     base_url: str = Field(min_length=1, max_length=2048)

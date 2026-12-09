@@ -306,3 +306,7 @@ Django system checks, the legacy upgrade witness, and all 22 backend tests passe
 ### Django ORM project membership updates
 
 Project maintainers now assign roles through a Django ORM upsert keyed by project and user. The membership change and its audit event commit together under the restricted database role. The endpoint retains its permission checks and rejects self-directed role changes. All 22 backend tests and the legacy PostgreSQL upgrade witness passed.
+
+### Django ORM sign-in
+
+Sign-in reads the account and replaces its session through Django ORM under the restricted database role. The shared rate limiter, password verification, and cookie settings remain in use. The sign-in regression test verifies that invalid credentials preserve the existing session and successful sign-in revokes the old cookie. All 23 backend tests and the legacy PostgreSQL upgrade witness passed locally.
