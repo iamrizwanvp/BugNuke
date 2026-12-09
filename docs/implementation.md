@@ -134,3 +134,15 @@ The source catalogue is intended for reviewed inputs. Execution, runner compatib
 Commit 20649c2ecfa35cde4dc6f97bcdb7ba1b00222fcb passed both jobs. [GitHub verification](https://github.com/iamrizwanvp/BugNuke/actions/runs/48230742729)
 
 Ten backend tests and the migration fixture passed. The catalogue test created module/workflow/requirement/data/asset revisions, pinned an approved case in a suite, edited the requirement head and retrieved the old requirement through the unchanged preview. Wrong-engine and cross-project links were rejected. The frontend production build and type checks passed.
+
+## Phase 3B · Project memory and review cycle
+
+- [x] Store sourced proposals, confirmations, rejections and superseded entries as immutable revisions.
+- [x] Require reviewer/maintainer permission to confirm a proposal.
+- [x] Default search to current confirmed entries and keep observed results explicitly labelled.
+- [x] Backfill earlier manual results as observations and record each new observation atomically with its run.
+- [x] Verify that duplicate run completion creates one observation and a competing successor cannot replace a changed predecessor.
+- [x] Add the project memory review/search/history interface.
+- [ ] Observe the phase checks succeeding on GitHub.
+
+The local suite contains eleven backend tests. Memory works with AI disabled. Automated retrieval by the planner will use the reviewed sources when the AI workflow phases are implemented.

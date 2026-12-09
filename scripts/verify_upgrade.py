@@ -34,4 +34,7 @@ with TestClient(app,base_url="http://localhost") as client:
     assert data["runs"][0]["id"]=="MAN-"+str(run_id)
     assert data["runs"][0]["checks"][0]["expected"]=="Pending"
     assert data["runs"][0]["checks"][0]["actual"]=="Approved"
+    observations=client.get("/api/v1/projects/"+project+"/memory?state=observed").json()
+    assert observations[0]["source"]["id"]==str(run_id)
+    assert client.get("/api/v1/projects/"+project+"/memory").json()==[]
 print("PASS: existing cases and results are retained and claimed by the first account.")

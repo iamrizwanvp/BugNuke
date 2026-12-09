@@ -1129,3 +1129,9 @@ button:disabled {
 .catalog-editor .review-confirm{display:flex;}
 .catalog-item{text-align:left;flex:1;min-width:0;overflow-wrap:anywhere;}
 .manifest{overflow:auto;max-height:450px;white-space:pre-wrap;overflow-wrap:anywhere;padding:16px;background:#fffa;border-radius:14px;font-size:13px;}
+.memory-filters{display:flex;flex-wrap:wrap;gap:15px;margin:14px 0;}
+.memory-filters label{display:grid;gap:5px;font-size:14px;}
+.memory-list{display:grid;gap:12px;margin:14px 0;}
+.memory-list article{padding:16px;border:1px solid #fffb;border-radius:16px;background:#ffffff40;}
+.memory-list p{margin:8px 0;white-space:pre-wrap;overflow-wrap:anywhere;}
+.memory-list .case-actions{justify-content:flex-start;flex-wrap:wrap;margin-top:9px;}

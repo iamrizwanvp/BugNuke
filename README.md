@@ -80,3 +80,9 @@ Use **Project catalog** to create and approve modules, workflows, requirements, 
 In **Test library → Create case**, link the approved catalog revisions. Selecting a requirement copies its rule and source into the draft for review. An automation binding must match the case engine. Approved suites pin approved case revisions; their preview shows the frozen selection. Changing a catalog head preserves its older revisions and existing bindings.
 
 Automation source is retained on the private artifact volume by digest. It is reviewed and stored here. Engine execution is delivered by the runner phases. The API returns the source through project authorization and checks its digest before display.
+
+## Reviewed project memory
+
+**Project memory** lets authors propose sourced rules, reviewers confirm or reject them, and teams inspect the full revision history. A business-rule proposal cites an approved requirement revision. A confirmed entry can be superseded by a reviewed successor. Competing successors are checked against the exact predecessor revision.
+
+The default search returns current confirmed entries. Test outcomes are retained as observed entries, including historical results migrated from the local workspace. Recording a manual result writes its observation in the same transaction. A replay preserves that observation's identity. Observations keep their case, build and outcome context and cannot be confirmed as business rules through the review endpoint.

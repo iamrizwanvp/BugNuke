@@ -56,6 +56,7 @@ import { SignIn } from "./SignIn";
 import { EnvironmentSettings } from "./EnvironmentSettings";
 import { Catalog } from "./Catalog";
 import type { CatalogItem } from "../lib/catalog";
+import { Memory } from "./Memory";
 const engineInfo = {
   "Web UI": { icon: Monitor, tool: "Playwright", shade: "blue" },
   "Mobile App": { icon: Smartphone, tool: "Appium", shade: "orchid" },
@@ -67,6 +68,7 @@ const sections = [
   { name: "Test runs", icon: Activity },
   { name: "Test library", icon: Layers3 },
   { name: "Project catalog", icon: Box },
+  { name: "Project memory", icon: Orbit },
   { name: "Defects", icon: Bug },
   { name: "Reports", icon: FileText },
 ] as const;
@@ -948,6 +950,14 @@ export function Workspace() {
             ) : (
               <section className="panel">
                 <p>Project catalog is available in the server workspace.</p>
+              </section>
+            ))}
+          {section === "Project memory" &&
+            (selected ? (
+              <Memory key={selected.id} project={selected} catalog={catalog} />
+            ) : (
+              <section className="panel">
+                <p>Project memory is available in the server workspace.</p>
               </section>
             ))}
           {section === "Settings" && (

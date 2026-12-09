@@ -14,6 +14,7 @@ from sqlalchemy import text
 from starlette.middleware.trustedhost import TrustedHostMiddleware
 
 from .catalog import router as catalog_router, Reference, case_references
+from .memory import router as memory_router, record_observation
 from .db import engine
 from .health import router as health_router
 from .identity import (
@@ -263,9 +264,11 @@ def record_run(
             {**values, "project": project_id, "id": run_id},
         )
         audit(conn, principal, "run.recorded")
-        return run_view(
+        recorded = run_view(
             conn.execute(text(results_query + " WHERE m.id=:id"), {"id": run_id}).one()
         )
+        record_observation(conn, project_id, recorded)
+        return recorded
 
 
 @app.get("/", response_class=HTMLResponse)
@@ -282,6 +285,7 @@ def index():
 app.include_router(health_router)
 app.include_router(identity_router)
 app.include_router(catalog_router)
+app.include_router(memory_router)
 
 
 app.mount("/", StaticFiles(directory=site, check_dir=False), name="frontend")
