@@ -34,6 +34,8 @@ def view(row):
         "id": row.id,
         "manifest": row.manifest,
         "state": row.state,
+        "generation": row.generation,
+        "retry_of": row.retry_of,
         "created_at": row.created_at,
         "execution_enabled": False,
     }
