@@ -130,6 +130,13 @@ class RunnerEnrollmentTests(unittest.TestCase):
         self.assertEqual(
             agent.post(hello_path, json=hello, headers=headers).status_code, 401
         )
+        revoked_at = owner.get(path).json()[0]["revoked_at"]
+        self.assertIsNotNone(revoked_at)
+        self.assertEqual(
+            owner.post(path + "/" + identity["runner_id"] + "/revoke", json={}).status_code,
+            200,
+        )
+        self.assertEqual(owner.get(path).json()[0]["revoked_at"], revoked_at)
         self.assertEqual(
             owner.post(path + "/pairing-tokens/revoke", json={}).status_code, 200
         )

@@ -13,7 +13,6 @@ from .db import engine
 from .django_app.database import allow_auth_attempt
 from .identity import (
     Input,
-    project_transaction,
     set_scope,
     digest,
     audit,
@@ -46,37 +45,6 @@ class Hello(Input):
     capabilities: list[Literal["fixture_noop"]] = Field(
         default_factory=list, max_length=1
     )
-
-
-def pairing_token(project_id: UUID, principal):
-    token = secrets.token_urlsafe(32)
-    expires = now() + timedelta(minutes=5)
-    with project_transaction(principal, "maintainer") as conn:
-        conn.execute(
-            text(
-                """INSERT INTO runner_pairing(project_id,token_hash,expires_at,created_by)
-            VALUES(:project,:token,:expires,:user)"""
-            ),
-            {
-                "project": project_id,
-                "token": digest(token),
-                "expires": expires,
-                "user": principal["user_id"],
-            },
-        )
-        audit(conn, principal, "runner.pairing_issued")
-    return {"token": token, "expires_at": expires}
-
-
-def revoke_pairing(project_id: UUID, principal):
-    with project_transaction(principal, "maintainer") as conn:
-        conn.execute(
-            text(
-                "UPDATE runner_pairing SET revoked_at=now() WHERE used_at IS NULL AND revoked_at IS NULL"
-            )
-        )
-        audit(conn, principal, "runner.pairing_revoked")
-    return {"status": "revoked"}
 
 
 def pair(project_id: UUID, data: Pair, request):
@@ -172,32 +140,3 @@ def hello(project_id: UUID, runner_id: UUID, data: Hello, request):
         "status": "enrolled",
         "execution_enabled": False,
     }
-
-
-def list_runners(project_id: UUID, principal):
-    with project_transaction(principal) as conn:
-        rows = (
-            conn.execute(
-                text(
-                    """SELECT id,name,instance_id,paired_at,last_seen,credential_expires_at,
-            revoked_at,protocol,platform,capabilities FROM runner ORDER BY paired_at DESC,id"""
-                )
-            )
-            .mappings()
-            .all()
-        )
-    return [dict(row) for row in rows]
-
-
-def revoke(project_id: UUID, runner_id: UUID, principal):
-    with project_transaction(principal, "maintainer") as conn:
-        row = conn.execute(
-            text(
-                "UPDATE runner SET revoked_at=coalesce(revoked_at,now()) WHERE id=:id RETURNING id"
-            ),
-            {"id": runner_id},
-        ).first()
-        if not row:
-            raise HTTPException(404, "Runner unavailable.")
-        audit(conn, principal, "runner.revoked")
-    return {"status": "revoked"}

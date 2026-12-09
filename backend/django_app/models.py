@@ -188,3 +188,39 @@ class ResultEvidence(models.Model):
     class Meta:
         managed = False
         db_table = "result_evidence"
+
+
+class RunnerPairing(models.Model):
+    pk = models.CompositePrimaryKey("project_id", "token_hash")
+    project = models.ForeignKey(Project, on_delete=models.DO_NOTHING)
+    token_hash = models.TextField()
+    expires_at = models.DateTimeField()
+    used_at = models.DateTimeField(null=True)
+    revoked_at = models.DateTimeField(null=True)
+    created_by = models.ForeignKey(
+        AppUser, on_delete=models.DO_NOTHING, db_column="created_by"
+    )
+
+    class Meta:
+        managed = False
+        db_table = "runner_pairing"
+
+
+class Runner(models.Model):
+    pk = models.CompositePrimaryKey("project_id", "id")
+    project = models.ForeignKey(Project, on_delete=models.DO_NOTHING)
+    id = models.UUIDField()
+    name = models.TextField()
+    instance_id = models.UUIDField()
+    credential_hash = models.TextField()
+    credential_expires_at = models.DateTimeField()
+    revoked_at = models.DateTimeField(null=True)
+    paired_at = models.DateTimeField(db_default=TransactionNow())
+    last_seen = models.DateTimeField(null=True)
+    protocol = models.IntegerField()
+    platform = models.TextField()
+    capabilities = models.JSONField(default=list)
+
+    class Meta:
+        managed = False
+        db_table = "runner"

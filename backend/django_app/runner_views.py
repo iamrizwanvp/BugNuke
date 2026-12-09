@@ -1,5 +1,6 @@
 """Django routes for the runner and job protocols."""
 
+from . import runner_management
 from django.urls import path
 from backend import execution, leases, runners
 from .identity_views import endpoint
@@ -22,11 +23,11 @@ def route(pattern, method, operation, model=None, *, runner=False, status=200):
     urlpatterns.append(path(PREFIX + pattern, view))
 
 
-route("runners", "GET", runners.list_runners)
+route("runners", "GET", runner_management.list_runners)
 route("runners/pair", "POST", runners.pair, runners.Pair, runner=True)
-route("runners/pairing-tokens", "POST", runners.pairing_token)
-route("runners/pairing-tokens/revoke", "POST", runners.revoke_pairing)
-route("runners/<uuid:runner_id>/revoke", "POST", runners.revoke)
+route("runners/pairing-tokens", "POST", runner_management.pairing_token)
+route("runners/pairing-tokens/revoke", "POST", runner_management.revoke_pairing)
+route("runners/<uuid:runner_id>/revoke", "POST", runner_management.revoke)
 route("runners/<uuid:runner_id>/hello", "POST", runners.hello, runners.Hello, runner=True)
 route("runners/<uuid:runner_id>/claims", "POST", leases.claim, leases.Claim, runner=True)
 route("runners/<uuid:runner_id>/jobs/<uuid:job_id>/renew", "POST", leases.renew, leases.Lease, runner=True)

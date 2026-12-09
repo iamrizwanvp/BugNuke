@@ -374,3 +374,7 @@ Defect drafts and review decisions now write revisions and audit events through 
 ### Django ORM evidence storage and retrieval
 
 Evidence metadata writes, listings, and download lookups now use Django ORM under the existing project scope. Uploads still serialize by evidence ID, retain checksum-addressed blobs, and save the metadata with its audit event. The retest regression verifies the listing, identical replay, conflicting content rejection, verified download, and cross-project denial. All 24 backend tests and the legacy upgrade witness passed.
+
+### Django ORM runner management
+
+Runner listings, pairing token issuance and revocation, and runner revocation now use Django ORM under project scope. The existing role checks, audit events, and credential redaction remain in effect. The enrollment regression confirms that retrying revocation preserves its original timestamp. All 24 backend tests and the legacy upgrade witness passed.
