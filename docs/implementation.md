@@ -326,3 +326,7 @@ The case revision endpoint reads immutable history through Django ORM under the 
 ### Django ORM workspace dashboard read
 
 The workspace reads current case revisions and historical manual results through Django ORM in a repeatable-read PostgreSQL transaction. Each result uses the exact case revision recorded with it. Existing sort order and project scope are preserved. All 24 backend tests and the legacy upgrade witness passed.
+
+### Django ORM catalog reads
+
+Catalog listing and individual revision reads now use Django ORM under the existing project membership and PostgreSQL scope checks. The catalog lists the newest revision of each entry, and historical revisions remain available by number. All 24 backend tests and the legacy upgrade witness passed.

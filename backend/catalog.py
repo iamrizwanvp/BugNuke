@@ -105,28 +105,6 @@ def persist_source(project_id, source):
     return write_blob("automation", project_id, source.encode())
 
 
-def catalog(project_id: UUID, principal):
-    with project_transaction(principal) as conn:
-        rows = conn.execute(
-            text("""SELECT * FROM (SELECT DISTINCT ON(id) * FROM catalog_revision
-            ORDER BY id,revision DESC) heads ORDER BY saved_at DESC,id""")
-        ).all()
-    return [view(row) for row in rows]
-
-
-def revision(
-    project_id: UUID, item_id: UUID, revision: int, principal
-):
-    with project_transaction(principal) as conn:
-        row = conn.execute(
-            text("SELECT * FROM catalog_revision WHERE id=:id AND revision=:rev"),
-            {"id": item_id, "rev": revision},
-        ).first()
-        if not row:
-            raise HTTPException(404, "Revision unavailable.")
-        return view(row)
-
-
 def save(
     project_id: UUID, item_id: UUID, data: Definition, principal
 ):

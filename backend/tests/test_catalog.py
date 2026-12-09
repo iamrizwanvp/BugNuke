@@ -71,6 +71,12 @@ class CatalogTests(unittest.TestCase):
         changed = client.put(prefix + "/catalog/" + rule["id"], json=changed)
         self.assertEqual(changed.status_code, 200, changed.text)
         self.assertEqual(changed.json()["revision"], 2)
+        heads = client.get(prefix + "/catalog")
+        self.assertEqual(heads.status_code, 200)
+        self.assertEqual(
+            [item for item in heads.json() if item["id"] == rule["id"]],
+            [changed.json()],
+        )
         manifest = client.get(prefix + "/suites/" + suite["id"] + "/preview?revision=1")
         self.assertEqual(manifest.status_code, 200, manifest.text)
         self.assertEqual(
