@@ -195,3 +195,9 @@ The Compose witness now runs the real CLI, recreates services, reconnects from t
 Commit 1c4ffd54577669ba957349d562b20c1d807d6208 passed both jobs. [GitHub verification](https://github.com/iamrizwanvp/BugNuke/actions/runs/48233979023)
 
 Fourteen tests, the legacy upgrade fixture, frontend build and type checks passed. The container job paired the shipped standard-library Linux CLI over HTTP, reconnected from its retained private identity after service recreation, revoked the runner and confirmed the next CLI handshake received HTTP 401. The earlier case/result/defect/evidence and database recovery witnesses continued to pass. This verifies enrollment in the disposable Linux CI environment. Durable dispatch, lease fencing and uncertain-write recovery remain 4A.2/4A.3; actual engine execution remains later scope. See [runner protocol gates](runner-protocol.md).
+
+### Phase 4A.2 admission slice · 9 December 2026
+
+Added project-scoped durable synthetic job admission through PUT `/api/v1/projects/{project}/execution/jobs/{uuid}`, GET collection (latest 100), and POST `/{uuid}/cancel`. The request pins an approved case revision, reviewed catalog links, environment revision, build and an enrolled runner advertising fixture_noop. The immutable request identity rejects changed replays. Cancellation remains cancelled when submission is replayed. Bearer runner credentials cannot author jobs. The stored case remains unchanged after a later expectation edit.
+
+The legacy upgrade fixture and fifteen backend tests passed locally, including admission/replay/conflict/cancellation and project isolation. No frontend changes were made. This is an API admission slice, not completion of Phase 4A.2. Claims, leases, outbox/Redis/Celery reconciliation, execution and recovery gates remain open. Responses explicitly report execution_enabled=false; queued requests are not executed. GitHub checks will run on push.

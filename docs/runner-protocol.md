@@ -21,3 +21,7 @@ Completion must atomically accept one terminal outcome after checking lease, can
 ## Recovery (4A.3, planned)
 
 Kill and restart the runner during a leased fixture. Restart control-plane processes, clear disposable Redis and replay duplicate/out-of-order messages. Confirm old attempts cannot complete, eligible replay-safe fixtures receive a new generation, and uncertain writes remain blocked for reconciliation. Exercise cancellation, timeout and credential revocation before claiming Phase 4A complete.
+
+### Implemented admission slice
+
+PUT `/api/v1/projects/{project}/execution/jobs/{job_uuid}` returns 202 after durable storage. Supply case_id, revision, runner_id, environment, build and adapter=fixture_noop. An identical request preserves its identity and state; a changed request returns 409. GET the collection to inspect the latest 100 jobs. POST `/{job_uuid}/cancel` persists cancellation. Current responses report execution_enabled=false. No claims or engine execution are available yet.
