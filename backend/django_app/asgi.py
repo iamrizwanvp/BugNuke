@@ -15,7 +15,7 @@ async def application(scope, receive, send):
     if scope["type"] == "http" and (
         scope.get("path") in MIGRATED
         or re.fullmatch(
-            r"/api/v1/auth/[^/]+|/api/v1/organizations/[^/]+/projects|/api/v1/projects/[^/]+/(members|audit|environments)",
+            r"/api/v1/auth/[^/]+|/api/v1/organizations/[^/]+/projects|/api/v1/projects/[^/]+/(members|audit|environments|workspace)|/api/v1/projects/[^/]+/catalog(?:/.*)?|/api/v1/projects/[^/]+/suites/[^/]+/preview|/api/v1/projects/[^/]+/cases/[^/]+(?:/revisions)?|/api/v1/projects/[^/]+/manual-runs/[^/]+",
             scope.get("path", ""),
         )
     ):

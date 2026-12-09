@@ -60,3 +60,37 @@ urlpatterns += [
     path("api/v1/projects/<uuid:project_id>/audit", identity.audit),
     path("api/v1/projects/<uuid:project_id>/environments", identity.environments),
 ]
+
+from . import workspace_views as workspace
+
+urlpatterns += [
+    path("api/v1/projects/<uuid:project_id>/workspace", workspace.workspace),
+    path(
+        "api/v1/projects/<uuid:project_id>/cases/<uuid:case_id>/revisions",
+        workspace.revisions,
+    ),
+    path("api/v1/projects/<uuid:project_id>/cases/<uuid:case_id>", workspace.save_case),
+    path(
+        "api/v1/projects/<uuid:project_id>/manual-runs/<uuid:run_id>",
+        workspace.record_run,
+    ),
+]
+
+from . import catalog_views as catalog
+
+urlpatterns += [
+    path("api/v1/projects/<uuid:project_id>/catalog", catalog.catalog),
+    path("api/v1/projects/<uuid:project_id>/catalog/<uuid:item_id>", catalog.save),
+    path(
+        "api/v1/projects/<uuid:project_id>/catalog/<uuid:item_id>/revisions/<int:revision>",
+        catalog.revision,
+    ),
+    path(
+        "api/v1/projects/<uuid:project_id>/catalog/<uuid:item_id>/source",
+        catalog.source,
+    ),
+    path(
+        "api/v1/projects/<uuid:project_id>/suites/<uuid:item_id>/preview",
+        catalog.preview,
+    ),
+]

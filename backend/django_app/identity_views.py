@@ -33,6 +33,7 @@ def endpoint(methods, model=None, authenticated=True, project=False):
                     headers=request.headers,
                     method=request.method,
                     body=request.body,
+                    query=request.GET,
                     url=SimpleNamespace(scheme=request.scheme),
                     client=SimpleNamespace(
                         host=request.META.get("REMOTE_ADDR", "unknown")
