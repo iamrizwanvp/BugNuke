@@ -1,25 +1,39 @@
-"""Single-project development API. Serve on loopback until project authentication lands."""
+"""Project-scoped workspace API with immutable case and observation history."""
+
 import json
 from pathlib import Path
 from typing import Annotated, Literal
 from uuid import UUID
 
-from fastapi import FastAPI, HTTPException, Request
+from fastapi import FastAPI, HTTPException, Request, Depends
 from fastapi.responses import HTMLResponse, JSONResponse
 from fastapi.staticfiles import StaticFiles
+from fastapi.exceptions import RequestValidationError
 from pydantic import BaseModel, ConfigDict, Field, StringConstraints, model_validator
 from sqlalchemy import text
 from starlette.middleware.trustedhost import TrustedHostMiddleware
 
 from .db import engine
 from .health import router as health_router
+from .identity import (
+    router as identity_router,
+    project_access,
+    set_scope,
+    require_role,
+    audit,
+    project_transaction,
+)
 
 app = FastAPI(title="BugNuke", version="0.1.0")
-app.add_middleware(TrustedHostMiddleware, allowed_hosts=["localhost", "127.0.0.1", "[::1]"])
+app.add_middleware(
+    TrustedHostMiddleware, allowed_hosts=["localhost", "127.0.0.1", "[::1]"]
+)
 site = Path(__file__).resolve().parents[1] / "frontend" / "out"
 Short = Annotated[str, StringConstraints(strip_whitespace=True, max_length=160)]
 Note = Annotated[str, StringConstraints(strip_whitespace=True, max_length=600)]
-Required = Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=160)]
+Required = Annotated[
+    str, StringConstraints(strip_whitespace=True, min_length=1, max_length=160)
+]
 
 
 @app.middleware("http")
@@ -27,8 +41,23 @@ async def local_writes(request: Request, call_next):
     if request.method in {"PUT", "POST", "PATCH", "DELETE"}:
         origin = request.headers.get("origin")
         if origin and origin != str(request.base_url).rstrip("/"):
-            return JSONResponse({"detail": "Use the local BugNuke workspace to save changes."}, status_code=403)
-    return await call_next(request)
+            return JSONResponse(
+                {"detail": "Use the local BugNuke workspace to save changes."},
+                status_code=403,
+            )
+    response = await call_next(request)
+    if request.url.path.startswith("/api/"):
+        response.headers["Cache-Control"] = "no-store"
+    return response
+
+
+@app.exception_handler(RequestValidationError)
+async def validation_error(request: Request, error: RequestValidationError):
+    details = [
+        {"loc": list(e["loc"]), "msg": e["msg"], "type": e["type"]}
+        for e in error.errors()
+    ]
+    return JSONResponse({"detail": details}, status_code=422)
 
 
 class Payload(BaseModel):
@@ -50,8 +79,15 @@ class Case(Payload):
 
     @model_validator(mode="after")
     def approval_requires_rule(self):
-        if self.approved and (self.question or not all((self.actor, self.given, self.when, self.then, self.rule, self.source))):
-            raise ValueError("Resolve open questions and complete the sourced business rule before approval.")
+        if self.approved and (
+            self.question
+            or not all(
+                (self.actor, self.given, self.when, self.then, self.rule, self.source)
+            )
+        ):
+            raise ValueError(
+                "Resolve open questions and complete the sourced business rule before approval."
+            )
         return self
 
 
@@ -60,7 +96,9 @@ class Observation(Payload):
     revision: int = Field(ge=1)
     environment: Literal["Staging", "Sandbox"]
     build: Required
-    observed: Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=600)]
+    observed: Annotated[
+        str, StringConstraints(strip_whitespace=True, min_length=1, max_length=600)
+    ]
     passed: bool
 
 
@@ -71,65 +109,142 @@ def case_view(row):
 def run_view(row):
     case = case_view(row)
     return {
-        "id": "MAN-" + str(row.id), "name": case["title"], "engine": case["engine"],
-        "environment": row.environment, "build": row.build, "time": row.recorded_at.isoformat(),
+        "id": "MAN-" + str(row.id),
+        "name": case["title"],
+        "engine": case["engine"],
+        "environment": row.environment,
+        "build": row.build,
+        "time": row.recorded_at.isoformat(),
         "businessCase": case,
-        "checks": [{"name": case["when"], "expected": case["then"], "actual": row.observed, "passed": row.passed}],
+        "checks": [
+            {
+                "name": case["when"],
+                "expected": case["then"],
+                "actual": row.observed,
+                "passed": row.passed,
+            }
+        ],
     }
 
 
 results_query = """SELECT m.*, c.definition FROM manual_result m
-                   JOIN case_revision c USING (case_id, revision)"""
+                   JOIN case_revision c USING (project_id, case_id, revision)"""
 
 
-@app.get("/api/v1/workspace")
-def workspace():
-    with engine.connect().execution_options(isolation_level="REPEATABLE READ") as conn, conn.begin():
-        cases = conn.execute(text("""SELECT * FROM (SELECT DISTINCT ON (case_id) * FROM case_revision
-                    ORDER BY case_id, revision DESC) heads ORDER BY saved_at DESC, case_id"""))
+@app.get("/api/v1/projects/{project_id}/workspace")
+def workspace(project_id: UUID, principal=Depends(project_access)):
+    with engine.connect().execution_options(
+        isolation_level="REPEATABLE READ"
+    ) as conn, conn.begin():
+        set_scope(conn, project_id)
+        cases = conn.execute(
+            text(
+                """SELECT * FROM (SELECT DISTINCT ON (case_id) * FROM case_revision
+                    ORDER BY case_id, revision DESC) heads ORDER BY saved_at DESC, case_id"""
+            )
+        )
         runs = conn.execute(text(results_query + " ORDER BY recorded_at DESC, id"))
-        return {"cases": [case_view(c) for c in cases], "runs": [run_view(r) for r in runs]}
+        return {
+            "cases": [case_view(c) for c in cases],
+            "runs": [run_view(r) for r in runs],
+        }
 
 
 def lock(conn, key):
-    conn.execute(text("SELECT pg_advisory_xact_lock(hashtextextended(:key, 0))"), {"key": key})
+    conn.execute(
+        text("SELECT pg_advisory_xact_lock(hashtextextended(:key, 0))"), {"key": key}
+    )
 
 
-@app.put("/api/v1/cases/{case_id}")
-def save_case(case_id: UUID, case: Case):
+@app.put("/api/v1/projects/{project_id}/cases/{case_id}")
+def save_case(
+    project_id: UUID, case_id: UUID, case: Case, principal=Depends(project_access)
+):
+    require_role(principal, "maintainer", "reviewer", "author")
+    if case.approved:
+        require_role(principal, "maintainer", "reviewer")
     definition = case.model_dump(exclude={"revision"})
-    with engine.begin() as conn:
-        lock(conn, "case:" + str(case_id))
-        head = conn.execute(text("SELECT * FROM case_revision WHERE case_id=:id ORDER BY revision DESC LIMIT 1"), {"id": case_id}).first()
+    roles = (
+        ("maintainer", "reviewer")
+        if case.approved
+        else ("maintainer", "reviewer", "author")
+    )
+    with project_transaction(principal, *roles) as conn:
+        lock(conn, "case:" + str(project_id) + str(case_id))
+        head = conn.execute(
+            text(
+                "SELECT * FROM case_revision WHERE case_id=:id ORDER BY revision DESC LIMIT 1"
+            ),
+            {"id": case_id},
+        ).first()
         version = head.revision if head else 0
-        if head and head.definition == definition and case.revision in (version, version - 1):
+        if (
+            head
+            and head.definition == definition
+            and case.revision in (version, version - 1)
+        ):
             return case_view(head)
         if case.revision != version:
-            raise HTTPException(409, "This case changed. Copy your edits, then reload the workspace to review the latest revision.")
-        row = conn.execute(text("""INSERT INTO case_revision (case_id, revision, definition)
-               VALUES (:id, :rev, CAST(:definition AS jsonb)) RETURNING *"""),
-               {"id": case_id, "rev": version + 1, "definition": json.dumps(definition)}).one()
+            raise HTTPException(
+                409,
+                "This case changed. Copy your edits, then reload the workspace to review the latest revision.",
+            )
+        row = conn.execute(
+            text(
+                """INSERT INTO case_revision (project_id, case_id, revision, definition)
+               VALUES (:project, :id, :rev, CAST(:definition AS jsonb)) RETURNING *"""
+            ),
+            {
+                "project": project_id,
+                "id": case_id,
+                "rev": version + 1,
+                "definition": json.dumps(definition),
+            },
+        ).one()
+        audit(conn, principal, "case.approved" if case.approved else "case.drafted")
         return case_view(row)
 
 
-@app.put("/api/v1/manual-runs/{run_id}")
-def record_run(run_id: UUID, result: Observation):
+@app.put("/api/v1/projects/{project_id}/manual-runs/{run_id}")
+def record_run(
+    project_id: UUID,
+    run_id: UUID,
+    result: Observation,
+    principal=Depends(project_access),
+):
+    require_role(principal, "maintainer", "reviewer", "author")
     values = result.model_dump()
-    with engine.begin() as conn:
-        lock(conn, "run:" + str(run_id))
-        previous = conn.execute(text(results_query + " WHERE m.id=:id"), {"id": run_id}).first()
+    with project_transaction(principal, "maintainer", "reviewer", "author") as conn:
+        lock(conn, "run:" + str(project_id) + str(run_id))
+        previous = conn.execute(
+            text(results_query + " WHERE m.id=:id"), {"id": run_id}
+        ).first()
         if previous:
             if any(previous._mapping[k] != v for k, v in values.items()):
                 raise HTTPException(409, "This run ID already has a different result.")
             return run_view(previous)
-        source = conn.execute(text("SELECT definition FROM case_revision WHERE case_id=:case_id AND revision=:revision"), values).scalar_one_or_none()
+        source = conn.execute(
+            text(
+                "SELECT definition FROM case_revision WHERE case_id=:case_id AND revision=:revision"
+            ),
+            values,
+        ).scalar_one_or_none()
         if not source or not source["approved"]:
-            raise HTTPException(409, "Select an approved case revision before recording a run.")
-        conn.execute(text("""INSERT INTO manual_result
-            (id, case_id, revision, environment, build, observed, passed)
-            VALUES (:id, :case_id, :revision, :environment, :build, :observed, :passed)"""),
-            {**values, "id": run_id})
-        return run_view(conn.execute(text(results_query + " WHERE m.id=:id"), {"id": run_id}).one())
+            raise HTTPException(
+                409, "Select an approved case revision before recording a run."
+            )
+        conn.execute(
+            text(
+                """INSERT INTO manual_result
+            (project_id, id, case_id, revision, environment, build, observed, passed)
+            VALUES (:project, :id, :case_id, :revision, :environment, :build, :observed, :passed)"""
+            ),
+            {**values, "project": project_id, "id": run_id},
+        )
+        audit(conn, principal, "run.recorded")
+        return run_view(
+            conn.execute(text(results_query + " WHERE m.id=:id"), {"id": run_id}).one()
+        )
 
 
 @app.get("/", response_class=HTMLResponse)
@@ -137,11 +252,14 @@ def index():
     if not (site / "index.html").exists():
         raise HTTPException(503, "Build the frontend with npm run build in frontend/.")
     html = (site / "index.html").read_text()
-    return HTMLResponse(html.replace("<head>", '<head><meta name="bugnuke-api" content="/api/v1">', 1),
-                        headers={"Cache-Control": "no-store"})
+    return HTMLResponse(
+        html.replace("<head>", '<head><meta name="bugnuke-api" content="/api/v1">', 1),
+        headers={"Cache-Control": "no-store"},
+    )
 
 
 app.include_router(health_router)
+app.include_router(identity_router)
 
 
 app.mount("/", StaticFiles(directory=site, check_dir=False), name="frontend")

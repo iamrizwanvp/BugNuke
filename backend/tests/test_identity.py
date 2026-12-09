@@ -1,0 +1,177 @@
+import os
+import unittest
+from uuid import uuid4
+from sqlalchemy import text
+from fastapi.testclient import TestClient
+from backend.app import app
+from backend.db import engine
+from backend.identity import COOKIE, set_scope
+from support import account
+
+
+@unittest.skipUnless(
+    os.environ.get("BUGNUKE_TEST_DB") == "1", "requires a disposable migrated database"
+)
+class IdentityTests(unittest.TestCase):
+    def test_projects_roles_sessions_and_database_scope(self):
+        owner, email, first = account()
+        other, other_email, foreign = account()
+        project = owner.post(
+            "/api/v1/organizations/" + first["organization_id"] + "/projects",
+            json={"name": "Second project"},
+        ).json()
+        prefix = "/api/v1/projects/" + first["id"]
+        second = "/api/v1/projects/" + project["id"]
+        alien = "/api/v1/projects/" + foreign["id"]
+        self.assertEqual(owner.get(alien + "/workspace").status_code, 404)
+        self.assertEqual(other.get(prefix + "/workspace").status_code, 404)
+        self.assertEqual(
+            owner.get(second + "/workspace").json(), {"cases": [], "runs": []}
+        )
+        case_id = str(uuid4())
+        case = dict(
+            title="Scoped",
+            engine="API",
+            actor="Buyer",
+            given="Draft",
+            when="Submit",
+            then="Pending",
+            rule="Review",
+            source="Policy v1",
+            question="",
+            approved=True,
+        )
+        self.assertEqual(
+            owner.put(prefix + "/cases/" + case_id, json=case).status_code, 200
+        )
+        self.assertEqual(owner.get(second + "/workspace").json()["cases"], [])
+        self.assertEqual(
+            other.put(prefix + "/cases/" + case_id, json=case).status_code, 404
+        )
+        member_url = prefix + "/members"
+        self.assertEqual(
+            owner.put(
+                member_url, json={"email": other_email, "role": "viewer"}
+            ).status_code,
+            200,
+        )
+        self.assertEqual(other.get(prefix + "/workspace").status_code, 200)
+        self.assertEqual(
+            other.put(prefix + "/cases/" + str(uuid4()), json=case).status_code, 403
+        )
+        owner.put(member_url, json={"email": other_email, "role": "author"})
+        self.assertEqual(
+            other.put(prefix + "/cases/" + str(uuid4()), json=case).status_code, 403
+        )
+        draft_id = str(uuid4())
+        self.assertEqual(
+            other.put(
+                prefix + "/cases/" + draft_id, json={**case, "approved": False}
+            ).status_code,
+            200,
+        )
+        owner.put(member_url, json={"email": other_email, "role": "reviewer"})
+        self.assertEqual(
+            other.put(
+                prefix + "/cases/" + draft_id, json={**case, "revision": 1}
+            ).status_code,
+            200,
+        )
+        no_csrf = TestClient(app, base_url="http://localhost")
+        no_csrf.cookies.set(COOKIE, owner.cookies.get(COOKIE))
+        self.assertEqual(
+            no_csrf.put(
+                member_url, json={"email": other_email, "role": "viewer"}
+            ).status_code,
+            403,
+        )
+        self.assertEqual(
+            owner.put(
+                member_url,
+                json={"email": other_email, "role": "viewer"},
+                headers={"Origin": "https://other.invalid"},
+            ).status_code,
+            403,
+        )
+        before = owner.cookies.get(COOKIE)
+        rotated = owner.post("/api/v1/auth/rotate")
+        self.assertEqual(rotated.status_code, 200)
+        owner.headers["x-csrf-token"] = rotated.json()["csrf"]
+        self.assertNotEqual(before, owner.cookies.get(COOKIE))
+        self.assertEqual(no_csrf.get("/api/v1/auth/session").status_code, 401)
+        owner.post("/api/v1/auth/logout")
+        self.assertEqual(owner.get(prefix + "/workspace").status_code, 401)
+        # Even an unscoped SQL query runs as an unprivileged role and returns no rows.
+        with engine.begin() as conn:
+            self.assertEqual(
+                conn.execute(text("SELECT current_user")).scalar_one(),
+                "bugnuke_runtime",
+            )
+            self.assertEqual(
+                conn.execute(text("SELECT count(*) FROM case_revision")).scalar_one(), 0
+            )
+            set_scope(conn, first["id"])
+            self.assertEqual(
+                conn.execute(text("SELECT count(*) FROM case_revision")).scalar_one(), 3
+            )
+        with engine.begin() as conn:
+            self.assertEqual(
+                conn.execute(text("SELECT count(*) FROM case_revision")).scalar_one(), 0
+            )
+        with engine.begin() as conn:
+            hashes = conn.execute(
+                text("SELECT password_hash FROM app_user WHERE email=:email"),
+                {"email": email},
+            ).scalar_one()
+        self.assertNotIn("fixture-passphrase", hashes)
+
+    def test_encrypted_environment_and_session_cookie(self):
+        client, _, project = account()
+        prefix = "/api/v1/projects/" + project["id"]
+        secret = "synthetic-credential-never-return"
+        configured = client.put(
+            prefix + "/environments",
+            json={
+                "name": "Staging",
+                "base_url": "https://erp.example.invalid",
+                "credential": secret,
+            },
+        )
+        self.assertEqual(configured.status_code, 200)
+        self.assertNotIn(secret, configured.text)
+        self.assertTrue(configured.json()["credential_configured"])
+        self.assertNotIn(secret, client.get(prefix + "/environments").text)
+        self.assertNotIn(secret, client.get(prefix + "/audit").text)
+        with engine.begin() as conn:
+            set_scope(conn, project["id"])
+            encrypted = conn.execute(
+                text("SELECT secret FROM project_environment")
+            ).scalar_one()
+        self.assertNotIn(secret.encode(), encrypted)
+        from backend.secrets import cipher
+
+        self.assertEqual(cipher().decrypt(encrypted).decode(), secret)
+        self.assertEqual(
+            client.put(
+                prefix + "/environments",
+                json={
+                    "name": "Staging",
+                    "base_url": "https://erp.example.invalid",
+                    "revision": 1,
+                },
+            ).status_code,
+            200,
+        )
+        unsafe = client.put(
+            prefix + "/environments",
+            json={
+                "name": "Staging",
+                "base_url": "https://name:" + secret + "@erp.invalid",
+            },
+        )
+        self.assertEqual(unsafe.status_code, 422)
+        self.assertNotIn(secret, unsafe.text)
+        cookie = client.post("/api/v1/auth/rotate").headers["set-cookie"]
+        self.assertIn("HttpOnly", cookie)
+        self.assertIn("SameSite=strict", cookie)
+        self.assertNotIn(secret, cookie)

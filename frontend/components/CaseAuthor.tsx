@@ -7,8 +7,12 @@ export function CaseAuthor({
   existing,
   engine,
   save,
+  allowApproval = true,
+  readOnly = false,
 }: {
   existing?: CaseSpec;
+  allowApproval?: boolean;
+  readOnly?: boolean;
   engine: Engine;
   save: (c: CaseSpec) => void;
 }) {
@@ -51,97 +55,103 @@ export function CaseAuthor({
     <form
       onSubmit={(e) => {
         e.preventDefault();
-        if (ready && reviewed) save({ ...draft, approved: true });
+        if (ready && reviewed && allowApproval)
+          save({ ...draft, approved: true });
       }}
     >
-      <p className="hint">
-        Start from a sample ERP policy or enter your own. Confirm the expected
-        business outcome before approving the case.
-      </p>
-      {!existing && (
+      <fieldset className="editor-fields" disabled={readOnly}>
+        <p className="hint">
+          Start from a sample ERP policy or enter your own. Confirm the expected
+          business outcome before approving the case.
+        </p>
+        {!existing && (
+          <label>
+            Starting point
+            <select
+              value={example}
+              onChange={(e) => {
+                const k = e.target.value;
+                setExample(k);
+                setDraft({
+                  ...examples[k],
+                  id: draft.id,
+                  engine: draft.engine,
+                  approved: false,
+                });
+                setReviewed(false);
+              }}
+            >
+              <option value="above">Above the approval limit</option>
+              <option value="boundary">Exactly at the limit</option>
+              <option value="unknown">Discount rule missing</option>
+              <option value="custom">My own workflow</option>
+            </select>
+          </label>
+        )}
         <label>
-          Starting point
+          Testing module
           <select
-            value={example}
-            onChange={(e) => {
-              const k = e.target.value;
-              setExample(k);
-              setDraft({
-                ...examples[k],
-                id: draft.id,
-                engine: draft.engine,
-                approved: false,
-              });
-              setReviewed(false);
-            }}
+            value={draft.engine}
+            onChange={(e) => change("engine", e.target.value)}
           >
-            <option value="above">Above the approval limit</option>
-            <option value="boundary">Exactly at the limit</option>
-            <option value="unknown">Discount rule missing</option>
-            <option value="custom">My own workflow</option>
+            {engines.map((x) => (
+              <option key={x}>{x}</option>
+            ))}
           </select>
         </label>
-      )}
-      <label>
-        Testing module
-        <select
-          value={draft.engine}
-          onChange={(e) => change("engine", e.target.value)}
-        >
-          {engines.map((x) => (
-            <option key={x}>{x}</option>
-          ))}
-        </select>
-      </label>
-      {fields.map(([key, label]) => (
-        <label key={key}>
-          {label}
-          {["rule", "given", "when", "then", "question"].includes(key) ? (
-            <textarea
+        {fields.map(([key, label]) => (
+          <label key={key}>
+            {label}
+            {["rule", "given", "when", "then", "question"].includes(key) ? (
+              <textarea
                 aria-label={label}
-              rows={2}
-              maxLength={600}
-              value={draft[key]}
-              onChange={(e) => change(key, e.target.value)}
-            />
-          ) : (
-            <input
-              maxLength={160}
-              value={draft[key]}
-              onChange={(e) => change(key, e.target.value)}
-            />
-          )}
+                rows={2}
+                maxLength={600}
+                value={draft[key]}
+                onChange={(e) => change(key, e.target.value)}
+              />
+            ) : (
+              <input
+                maxLength={160}
+                value={draft[key]}
+                onChange={(e) => change(key, e.target.value)}
+              />
+            )}
+          </label>
+        ))}
+        <p className="hint" role="status">
+          {draft.question.trim()
+            ? "Needs clarification. Save this draft and confirm the rule with the workflow owner."
+            : ready
+              ? "Review the source, test data and expected outcome together."
+              : "Fill in the workflow, rule source and expected outcome to approve."}
+        </p>
+        <label className="review-confirm">
+          <input
+            type="checkbox"
+            checked={reviewed}
+            disabled={!ready || !allowApproval}
+            onChange={(e) => setReviewed(e.target.checked)}
+          />
+          I confirmed the expected outcome against the cited rule.
         </label>
-      ))}
-      <p className="hint" role="status">
-        {draft.question.trim()
-          ? "Needs clarification. Save this draft and confirm the rule with the workflow owner."
-          : ready
-            ? "Review the source, test data and expected outcome together."
-            : "Fill in the workflow, rule source and expected outcome to approve."}
-      </p>
-      <label className="review-confirm">
-        <input
-          type="checkbox"
-          checked={reviewed}
-          disabled={!ready}
-          onChange={(e) => setReviewed(e.target.checked)}
-        />
-        I confirmed the expected outcome against the cited rule.
-      </label>
-      <div className="case-actions">
-        <button
-          className="secondary"
-          type="button"
-          disabled={!draft.title.trim()}
-          onClick={() => save({ ...draft, approved: false })}
-        >
-          Save draft
-        </button>
-        <button className="primary" disabled={!ready || !reviewed}>
-          Approve case
-        </button>
-      </div>
+        <div className="case-actions">
+          <button
+            className="secondary"
+            type="button"
+            disabled={!draft.title.trim()}
+            onClick={() => save({ ...draft, approved: false })}
+          >
+            Save draft
+          </button>
+          <button
+            className="primary"
+            disabled={!ready || !reviewed || !allowApproval}
+          >
+            Approve case
+          </button>
+        </div>
+      </fieldset>
     </form>
   );
 }

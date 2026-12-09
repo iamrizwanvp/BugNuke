@@ -44,6 +44,16 @@ import { loadWorkspace, saveCase, saveManualRun } from "../lib/api";
 import { CaseAuthor } from "./CaseAuthor";
 import { readCases, persistCase, type CaseSpec } from "../lib/business-cases";
 
+import {
+  loadSession,
+  selectProject,
+  signOut,
+  ApiError,
+  request,
+  type Session,
+} from "../lib/api";
+import { SignIn } from "./SignIn";
+import { EnvironmentSettings } from "./EnvironmentSettings";
 const engineInfo = {
   "Web UI": { icon: Monitor, tool: "Playwright", shade: "blue" },
   "Mobile App": { icon: Smartphone, tool: "Appium", shade: "orchid" },
@@ -316,9 +326,11 @@ export function Workspace() {
     [module, setModule] = useState<Engine | "All">("All"),
     [search, setSearch] = useState(""),
     [businessCases, setBusinessCases] = useState<CaseSpec[]>([]),
-    [mode, setMode] = useState<"loading" | "live" | "demo" | "offline">(
-      "loading",
-    ),
+    [session, setSession] = useState<Session | null>(null),
+    [projectId, setProjectId] = useState(""),
+    [mode, setMode] = useState<
+      "loading" | "live" | "demo" | "offline" | "auth"
+    >("loading"),
     [saving, setSaving] = useState(false),
     [manual, setManual] = useState<Run[]>([]),
     [motion, setMotion] = useState(true),
@@ -329,16 +341,28 @@ export function Workspace() {
       setMotion(localStorage.getItem("bugnuke:motion") !== "off");
     } catch {}
     if (document.querySelector('meta[name="bugnuke-api"]')) {
-      loadWorkspace()
-        .then((data) => {
+      loadSession()
+        .then(async (current) => {
+          if (!active) return;
+          const chosen = current.projects[0]?.id;
+          if (!chosen) throw new Error("No project membership available.");
+          selectProject(chosen);
+          const data = await loadWorkspace();
           if (active) {
+            setSession(current);
+            setProjectId(chosen);
             setBusinessCases(data.cases);
             setManual(data.runs);
             setMode("live");
           }
         })
-        .catch(() => {
-          if (active) setMode("offline");
+        .catch((error) => {
+          if (active)
+            setMode(
+              error instanceof ApiError && error.status === 401
+                ? "auth"
+                : "offline",
+            );
         });
       return () => {
         active = false;
@@ -354,6 +378,14 @@ export function Workspace() {
     }
   }, []);
   useEffect(() => {
+    function expired() {
+      setSession(null);
+      setSheet(null);
+      setBusinessCases([]);
+      setManual([]);
+      setMode("auth");
+    }
+    window.addEventListener("bugnuke:session-expired", expired);
     function key(e: KeyboardEvent) {
       if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === "k") {
         e.preventDefault();
@@ -363,8 +395,35 @@ export function Workspace() {
       if (e.key === "Escape") setMenu(false);
     }
     window.addEventListener("keydown", key);
-    return () => window.removeEventListener("keydown", key);
+    return () => {
+      window.removeEventListener("keydown", key);
+      window.removeEventListener("bugnuke:session-expired", expired);
+    };
   }, []);
+  async function openProject(id: string, current = session) {
+    setMode("loading");
+    setNotice("");
+    setSheet(null);
+    setMenu(false);
+    setSection("Overview");
+    selectProject(id);
+    try {
+      const data = await loadWorkspace();
+      setSession(current);
+      setProjectId(id);
+      setBusinessCases(data.cases);
+      setManual(data.runs);
+      setMode("live");
+    } catch (e) {
+      setMode(e instanceof ApiError && e.status === 401 ? "auth" : "offline");
+    }
+  }
+  const selected = session?.projects.find((p) => p.id === projectId);
+  const canWrite = !session || selected?.role !== "viewer";
+  const canApprove =
+    !session ||
+    selected?.role === "maintainer" ||
+    selected?.role === "reviewer";
   const live = mode === "live";
   const runs = [...manual, ...(live ? [] : seed)]
       .filter((r) => r.environment === env)
@@ -431,6 +490,12 @@ export function Workspace() {
       setSaving(false);
     }
   }
+  if (mode === "auth")
+    return (
+      <SignIn
+        done={(current) => void openProject(current.projects[0].id, current)}
+      />
+    );
   if (mode === "loading" || mode === "offline")
     return (
       <main className="app">
@@ -478,12 +543,33 @@ export function Workspace() {
           Settings
         </button>
         <div className="profile">
-          <span>AP</span>
+          <span>
+            {session ? session.user.name.slice(0, 2).toUpperCase() : "AP"}
+          </span>
           <div>
-            <b>Aparna</b>
-            <small>QA workspace</small>
+            <b>{session?.user.name ?? "Aparna"}</b>
+            <small>{selected?.role ?? "QA workspace"}</small>
           </div>
         </div>
+        {session && (
+          <button
+            className="text-link"
+            onClick={async () => {
+              try {
+                await signOut();
+                setSession(null);
+                setSheet(null);
+                setMode("auth");
+              } catch (e) {
+                setNotice(
+                  e instanceof Error ? e.message : "Could not sign out.",
+                );
+              }
+            }}
+          >
+            Sign out
+          </button>
+        )}
       </div>
     </>
   );
@@ -502,7 +588,22 @@ export function Workspace() {
         </div>
         <span className="top-separator" />
         <div className="project">
-          <Box size={16} /> ERP workspace
+          <Box size={16} />{" "}
+          {session ? (
+            <select
+              aria-label="Project"
+              value={projectId}
+              onChange={(e) => void openProject(e.target.value)}
+            >
+              {session.projects.map((p) => (
+                <option key={p.id} value={p.id}>
+                  {p.organization} · {p.name}
+                </option>
+              ))}
+            </select>
+          ) : (
+            "ERP workspace"
+          )}
         </div>
         <div className="top-actions">
           <button
@@ -552,6 +653,7 @@ export function Workspace() {
             </div>
             <button
               className="primary"
+              disabled={!canWrite}
               onClick={() => {
                 if (live && section !== "Test library") {
                   navigate("Test library");
@@ -702,7 +804,7 @@ export function Workspace() {
                         key={c.id}
                         onClick={() =>
                           setSheet(
-                            c.approved
+                            c.approved && canWrite
                               ? {
                                   type: "new",
                                   suite: c.title,
@@ -820,6 +922,96 @@ export function Workspace() {
           {section === "Settings" && (
             <section className="panel full">
               <h2>Workspace preferences</h2>
+              {selected && (
+                <EnvironmentSettings
+                  key={selected.id + env}
+                  project={selected.id}
+                  environment={env}
+                  editable={selected.role === "maintainer"}
+                />
+              )}
+              {session && selected && (
+                <div className="workspace-access">
+                  <p className="hint">
+                    {selected.organization} · {selected.role}
+                  </p>
+                  <form
+                    onSubmit={async (e) => {
+                      e.preventDefault();
+                      const form = e.currentTarget;
+                      const data = new FormData(form);
+                      try {
+                        await request(
+                          "/organizations/" +
+                            selected.organization_id +
+                            "/projects",
+                          { name: String(data.get("name")) },
+                          "POST",
+                        );
+                        const current = await loadSession();
+                        setSession(current);
+                        form.reset();
+                        setNotice(
+                          "Project created. Select it in the project menu.",
+                        );
+                      } catch (err) {
+                        setNotice(
+                          err instanceof Error
+                            ? err.message
+                            : "Could not create project.",
+                        );
+                      }
+                    }}
+                  >
+                    <label>
+                      New project name
+                      <input name="name" required maxLength={100} />
+                    </label>
+                    <button className="secondary">Create project</button>
+                  </form>
+                  {selected.role === "maintainer" && (
+                    <form
+                      onSubmit={async (e) => {
+                        e.preventDefault();
+                        const form = e.currentTarget;
+                        const data = new FormData(form);
+                        try {
+                          await request(
+                            "/projects/" + selected.id + "/members",
+                            {
+                              email: String(data.get("email")),
+                              role: String(data.get("role")),
+                            },
+                          );
+                          setNotice("Project access updated.");
+                          form.reset();
+                        } catch (err) {
+                          setNotice(
+                            err instanceof Error
+                              ? err.message
+                              : "Could not change access.",
+                          );
+                        }
+                      }}
+                    >
+                      <label>
+                        Registered team member
+                        <input name="email" type="email" required />
+                      </label>
+                      <label>
+                        Project role
+                        <select name="role">
+                          <option value="viewer">Viewer</option>
+                          <option value="author">Author</option>
+                          <option value="reviewer">Reviewer</option>
+                          <option value="maintainer">Maintainer</option>
+                        </select>
+                      </label>
+                      <button className="secondary">Update access</button>
+                    </form>
+                  )}
+                </div>
+              )}
               <div className="setting">
                 <div>
                   <b>Interface motion</b>
@@ -895,6 +1087,8 @@ export function Workspace() {
           <fieldset className="editor-fields" disabled={saving}>
             {sheet.type === "author" && (
               <CaseAuthor
+                allowApproval={canApprove}
+                readOnly={!canWrite}
                 existing={sheet.existing}
                 engine={module === "All" ? "Web UI" : module}
                 save={recordCase}

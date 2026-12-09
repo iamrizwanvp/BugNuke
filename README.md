@@ -60,3 +60,15 @@ Keep the volume when recreating containers. `docker compose down --volumes` dele
 Run `BUGNUKE_COMPOSE_TEST=1 python scripts/verify_compose.py` against an isolated, disposable Compose project after `docker compose up --build -d --wait`. It creates a case/result and private file, recreates both services, compares retained content, stops the database to verify readiness failure, and checks recovery.
 
 Redis and Celery will be connected when durable background dispatch lands in Phase 4A. This local manual workspace currently requires PostgreSQL and the artifact volume.
+
+## Sign-in and project access
+
+After upgrading, the first registered account claims the existing local workspace and its historical cases and results. Register it while the service is available only on your trusted local interface. Subsequent accounts get a separate private organization and project. Sign in to select projects. Organization owners can create projects in Settings. A project maintainer can grant an already registered user viewer, author, reviewer or maintainer access.
+
+Viewers can inspect cases and results. Authors can draft cases and record results against approved revisions. Reviewers can approve cases and inspect audit events. Maintainers also configure membership and environments. Permissions are enforced per request, and PostgreSQL RLS scopes cases, results, environment revisions and audit events. The API sets a transaction-local, non-superuser role. The database user running migrations needs permission to create and grant the `bugnuke_runtime` role. The current Compose database owner supplies that deployment permission.
+
+Passwords use salted scrypt. Sessions use eight-hour HttpOnly SameSite cookies, with CSRF checks on authenticated writes, explicit rotation and logout. Cookies use Secure when served directly over HTTPS. The Compose service remains loopback-only. External TLS/proxy qualification and account recovery remain deployment follow-ups.
+
+Environment credentials are encrypted at rest. The encryption key lives at `BUGNUKE_DATA_DIR/.credential-key`, with mode 0600. Back up the private data volume together with PostgreSQL. Retain the key to restore access to encrypted credentials. The settings API returns credential-presence metadata, and omitting a new credential retains the prior value. Select “Remove the saved credential” to clear it.
+
+The identity migration preserves the original local records in the first account’s project. It changes the schema to support multiple projects. Restoring the single-project release requires its pre-upgrade database backup.

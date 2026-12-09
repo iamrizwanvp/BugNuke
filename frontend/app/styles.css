@@ -1115,3 +1115,12 @@ button:disabled {
 .editor-fields:empty {
   display: none;
 }
+.auth-shell{display:grid;place-items:center;}
+.auth-panel{width:min(440px,100%);padding:30px;}
+.auth-panel h1{font-size:32px;margin-top:24px;}
+.auth-panel label,.workspace-access label{display:grid;gap:5px;margin:14px 0;font-size:14px;}
+.auth-panel .primary{margin-top:20px;width:100%;}
+.auth-panel .text-link{margin-top:12px;}
+.project select{max-width:240px;background:transparent;border:0;font-size:13px;}
+.workspace-access{display:grid;gap:15px;}
+@media(max-width:690px){.project:has(select){display:block;position:absolute;top:80px;left:22px;z-index:3;}.project:has(select) svg{display:none;}.project select{max-width:280px;}.app:has(.project select) .shell{margin-top:56px;}}

@@ -4,7 +4,7 @@ Each phase follows **code → test → verify → commit → push**. Start with 
 
 ## Current baseline
 
-The repository is iamrizwanvp/BugNuke. Work continues on feat/vision-dashboard, based on main. Next.js, FastAPI, PostgreSQL, Alembic and the local manual-case workflow exist. The glass dashboard is responsive. The application is currently a single-project local workspace. Authentication, automated engines and live AI remain upcoming.
+The repository is iamrizwanvp/BugNuke. Work continues on feat/vision-dashboard, based on main. Next.js, FastAPI, PostgreSQL, Alembic and the local manual-case workflow exist. The glass dashboard is responsive. The application now has cookie authentication and project roles. Automated engines and live AI remain upcoming.
 
 The backend already preserves case revisions and records observations against approved expectations. This is an early vertical slice of Phase 3. It does not complete the project isolation or runner gates.
 
@@ -97,3 +97,16 @@ Implementation commit 38846068716a60856c213bd32ea495a4b3511b99 passed both found
 Seven backend tests passed locally against a disposable PostgreSQL database. In GitHub, Compose built the actual application image and PostgreSQL 18 service, reached readiness, and executed scripts/verify_compose.py. The script wrote a case, a manual result and an artifact as the application's non-root user. It force-recreated both services, verified the exact historical result and artifact hash, stopped PostgreSQL, observed live=200 and ready=503, restarted PostgreSQL, and verified recovery with the result retained. Disposable CI volumes were removed afterward.
 
 Phase 1B container verification is complete. The deployment host, capacity measurements, backup destination and recovery objectives remain pilot-specific open items. Redis/Celery delivery moved to Phase 4A as recorded above.
+
+## Phase 2 · Identity and project access cycle
+
+- [x] Register and sign in with hashed passwords and revocable cookie sessions.
+- [x] Add project selection, project creation and delegated viewer/author/reviewer/maintainer roles.
+- [x] Enforce approved-case rules and project scope on the server.
+- [x] Scope historical cases, results, audit and environment revisions with transaction-local PostgreSQL row security.
+- [x] Test two organizations and three projects, role changes, CSRF, session rotation and logout.
+- [x] Encrypt environment credentials and verify responses, validation errors and audit omit the plaintext.
+- [x] Upgrade existing single-project cases and results without changing their approved expectations.
+- [ ] Observe authenticated container recreation and credential-key persistence checks on GitHub.
+
+The local foundation and API suite now contains nine tests. The migration verification seeds the old schema and checks historical results after the first account claims them. The deployment still binds loopback. Named-server TLS, database-login privilege separation and backup/restore qualification remain pilot deployment work. The application currently drops to its unprivileged database role for each transaction. Account recovery and expiring invite links are later identity enhancements.
