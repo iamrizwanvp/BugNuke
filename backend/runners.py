@@ -6,7 +6,7 @@ from contextlib import contextmanager
 from datetime import datetime, timedelta, timezone
 from typing import Literal
 from uuid import UUID, uuid4
-from fastapi import APIRouter, Depends, HTTPException, Request
+from .errors import HTTPException
 from pydantic import Field, SecretStr, field_validator
 from sqlalchemy import text
 from .db import engine
@@ -20,7 +20,6 @@ from .identity import (
     throttle,
 )
 
-router = APIRouter(prefix="/api/v1/projects/{project_id}/runners")
 
 
 def now():
@@ -50,8 +49,7 @@ class Hello(Input):
     )
 
 
-@router.post("/pairing-tokens")
-def pairing_token(project_id: UUID, principal=Depends(project_access)):
+def pairing_token(project_id: UUID, principal):
     token = secrets.token_urlsafe(32)
     expires = now() + timedelta(minutes=5)
     with project_transaction(principal, "maintainer") as conn:
@@ -71,8 +69,7 @@ def pairing_token(project_id: UUID, principal=Depends(project_access)):
     return {"token": token, "expires_at": expires}
 
 
-@router.post("/pairing-tokens/revoke")
-def revoke_pairing(project_id: UUID, principal=Depends(project_access)):
+def revoke_pairing(project_id: UUID, principal):
     with project_transaction(principal, "maintainer") as conn:
         conn.execute(
             text(
@@ -83,8 +80,7 @@ def revoke_pairing(project_id: UUID, principal=Depends(project_access)):
     return {"status": "revoked"}
 
 
-@router.post("/pair")
-def pair(project_id: UUID, data: Pair, request: Request):
+def pair(project_id: UUID, data: Pair, request):
     if not throttle(request, "runner-pair:" + str(project_id)):
         raise HTTPException(429, "Too many pairing attempts. Try again in 15 minutes.")
     rid, credential = uuid4(), secrets.token_urlsafe(32)
@@ -163,8 +159,7 @@ def runner_transaction(project_id, runner_id, request):
         yield conn, runner
 
 
-@router.post("/{runner_id}/hello")
-def hello(project_id: UUID, runner_id: UUID, data: Hello, request: Request):
+def hello(project_id: UUID, runner_id: UUID, data: Hello, request):
     with runner_transaction(project_id, runner_id, request) as (conn, runner):
         conn.execute(
             text(
@@ -180,8 +175,7 @@ def hello(project_id: UUID, runner_id: UUID, data: Hello, request: Request):
     }
 
 
-@router.get("")
-def list_runners(project_id: UUID, principal=Depends(project_access)):
+def list_runners(project_id: UUID, principal):
     with project_transaction(principal) as conn:
         rows = (
             conn.execute(
@@ -196,8 +190,7 @@ def list_runners(project_id: UUID, principal=Depends(project_access)):
     return [dict(row) for row in rows]
 
 
-@router.post("/{runner_id}/revoke")
-def revoke(project_id: UUID, runner_id: UUID, principal=Depends(project_access)):
+def revoke(project_id: UUID, runner_id: UUID, principal):
     with project_transaction(principal, "maintainer") as conn:
         row = conn.execute(
             text(

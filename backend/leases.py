@@ -5,13 +5,12 @@ import secrets
 from datetime import datetime, timedelta, timezone
 from typing import Literal
 from uuid import UUID
-from fastapi import APIRouter, HTTPException, Request
+from .errors import HTTPException
 from pydantic import Field, SecretStr
 from sqlalchemy import text
 from .identity import Input, digest
 from .runners import runner_transaction
 
-router = APIRouter(prefix="/api/v1/projects/{project_id}/runners/{runner_id}")
 
 
 def now():
@@ -57,8 +56,7 @@ def assignment(row):
     }
 
 
-@router.post("/claims")
-def claim(project_id: UUID, runner_id: UUID, data: Claim, request: Request):
+def claim(project_id: UUID, runner_id: UUID, data: Claim, request):
     with runner_transaction(project_id, runner_id, request) as (conn, runner):
         expire(conn, runner_id)
         prior = conn.execute(
@@ -128,9 +126,8 @@ def active(row):
         raise HTTPException(409, "Lease ended. Stop execution; do not replay work.")
 
 
-@router.post("/jobs/{job_id}/renew")
 def renew(
-    project_id: UUID, runner_id: UUID, job_id: UUID, data: Lease, request: Request
+    project_id: UUID, runner_id: UUID, job_id: UUID, data: Lease, request
 ):
     with runner_transaction(project_id, runner_id, request) as (conn, runner):
         row = owned(conn, runner_id, job_id, data)
@@ -144,9 +141,8 @@ def renew(
         return assignment(row)
 
 
-@router.post("/jobs/{job_id}/complete")
 def complete(
-    project_id: UUID, runner_id: UUID, job_id: UUID, data: Complete, request: Request
+    project_id: UUID, runner_id: UUID, job_id: UUID, data: Complete, request
 ):
     with runner_transaction(project_id, runner_id, request) as (conn, runner):
         row = owned(conn, runner_id, job_id, data)
@@ -182,9 +178,8 @@ class Event(Lease):
     kind: Literal["fixture_started", "fixture_finished"]
 
 
-@router.post("/jobs/{job_id}/events")
 def event(
-    project_id: UUID, runner_id: UUID, job_id: UUID, data: Event, request: Request
+    project_id: UUID, runner_id: UUID, job_id: UUID, data: Event, request
 ):
     with runner_transaction(project_id, runner_id, request) as (conn, runner):
         row = owned(conn, runner_id, job_id, data)

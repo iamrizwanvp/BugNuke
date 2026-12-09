@@ -3,14 +3,13 @@
 import json
 from typing import Literal
 from uuid import UUID
-from fastapi import APIRouter, Depends, HTTPException
+from .errors import HTTPException
 from pydantic import Field
 from sqlalchemy import text
 from .identity import Input, project_access, project_transaction, audit
 from .retests import environment_revision
 from .catalog import case_references
 
-router = APIRouter(prefix="/api/v1/projects/{project_id}/execution/jobs")
 
 
 class Submit(Input):
@@ -39,9 +38,8 @@ def lock(conn, project, id):
     )
 
 
-@router.put("/{job_id}", status_code=202)
 def submit(
-    project_id: UUID, job_id: UUID, data: Submit, principal=Depends(project_access)
+    project_id: UUID, job_id: UUID, data: Submit, principal
 ):
     with project_transaction(principal, "maintainer", "reviewer", "author") as conn:
         lock(conn, project_id, job_id)
@@ -90,8 +88,7 @@ def submit(
         return view(saved)
 
 
-@router.get("")
-def jobs(project_id: UUID, principal=Depends(project_access)):
+def jobs(project_id: UUID, principal):
     with project_transaction(principal) as conn:
         rows = conn.execute(
             text("SELECT * FROM execution_job ORDER BY created_at DESC,id LIMIT 100")
@@ -99,8 +96,7 @@ def jobs(project_id: UUID, principal=Depends(project_access)):
         return [view(row) for row in rows]
 
 
-@router.post("/{job_id}/cancel")
-def cancel(project_id: UUID, job_id: UUID, principal=Depends(project_access)):
+def cancel(project_id: UUID, job_id: UUID, principal):
     with project_transaction(principal, "maintainer", "reviewer", "author") as conn:
         lock(conn, project_id, job_id)
         row = conn.execute(

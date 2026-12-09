@@ -17,7 +17,7 @@ def ready(request):
     result = legacy_readiness()
     request.get_host()
     return JsonResponse(
-        json.loads(result.body),
+        json.loads(result.content),
         status=result.status_code,
         headers={"Cache-Control": "no-store"},
     )
@@ -102,3 +102,21 @@ urlpatterns += product_patterns
 from .runner_views import urlpatterns as runner_patterns
 
 urlpatterns += runner_patterns
+
+from django.views.static import serve
+from django.urls import re_path
+
+
+@require_safe
+def exported_asset(request, asset):
+    request.get_host()
+    response = serve(
+        request, asset, document_root=Path(__file__).resolve().parents[2] / "frontend" / "out"
+    )
+    response.headers["X-Content-Type-Options"] = "nosniff"
+    return response
+
+
+urlpatterns += [
+    re_path(r"^(?P<asset>_next/.+|icon\.svg|favicon\.ico)$", exported_asset),
+]

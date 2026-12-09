@@ -3,14 +3,13 @@
 import json
 from typing import Literal
 from uuid import UUID
-from fastapi import APIRouter, Depends, HTTPException
+from .errors import HTTPException
 from pydantic import Field
 from sqlalchemy import text
 
 from .identity import Input, project_access, project_transaction, audit
 from .results import results_query, run_view
 
-router = APIRouter(prefix="/api/v1/projects/{project_id}/defects")
 
 
 class Draft(Input):
@@ -58,8 +57,7 @@ def lock(conn, project, id):
     )
 
 
-@router.get("")
-def defects(project_id: UUID, principal=Depends(project_access)):
+def defects(project_id: UUID, principal):
     with project_transaction(principal) as conn:
         rows = conn.execute(
             text("""SELECT * FROM(SELECT DISTINCT ON(id) * FROM defect_revision
@@ -68,8 +66,7 @@ def defects(project_id: UUID, principal=Depends(project_access)):
     return [view(row) for row in rows]
 
 
-@router.get("/{item_id}/revisions")
-def history(project_id: UUID, item_id: UUID, principal=Depends(project_access)):
+def history(project_id: UUID, item_id: UUID, principal):
     with project_transaction(principal) as conn:
         rows = conn.execute(
             text("SELECT * FROM defect_revision WHERE id=:id ORDER BY revision DESC"),
@@ -80,9 +77,8 @@ def history(project_id: UUID, item_id: UUID, principal=Depends(project_access)):
         return [view(row) for row in rows]
 
 
-@router.put("/{item_id}")
 def draft(
-    project_id: UUID, item_id: UUID, data: Draft, principal=Depends(project_access)
+    project_id: UUID, item_id: UUID, data: Draft, principal
 ):
     with project_transaction(principal, "maintainer", "reviewer", "author") as conn:
         lock(conn, project_id, item_id)
@@ -104,9 +100,8 @@ def draft(
         return view(saved)
 
 
-@router.post("/{item_id}/review")
 def review(
-    project_id: UUID, item_id: UUID, data: Review, principal=Depends(project_access)
+    project_id: UUID, item_id: UUID, data: Review, principal
 ):
     with project_transaction(principal, "maintainer", "reviewer") as conn:
         lock(conn, project_id, item_id)

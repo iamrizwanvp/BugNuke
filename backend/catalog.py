@@ -5,14 +5,13 @@ import json
 from typing import Literal
 from uuid import UUID
 
-from fastapi import APIRouter, Depends, HTTPException
+from .errors import HTTPException
 from pydantic import Field, model_validator
 from sqlalchemy import text
 
 from .identity import Input, project_access, project_transaction, audit
 from .storage import blob_path, write_blob
 
-router = APIRouter(prefix="/api/v1/projects/{project_id}")
 Kind = Literal["module", "workflow", "requirement", "dataset", "suite", "automation"]
 Engine = Literal["Web UI", "Mobile App", "API", "Performance"]
 
@@ -106,8 +105,7 @@ def persist_source(project_id, source):
     return write_blob("automation", project_id, source.encode())
 
 
-@router.get("/catalog")
-def catalog(project_id: UUID, principal=Depends(project_access)):
+def catalog(project_id: UUID, principal):
     with project_transaction(principal) as conn:
         rows = conn.execute(
             text("""SELECT * FROM (SELECT DISTINCT ON(id) * FROM catalog_revision
@@ -116,9 +114,8 @@ def catalog(project_id: UUID, principal=Depends(project_access)):
     return [view(row) for row in rows]
 
 
-@router.get("/catalog/{item_id}/revisions/{revision}")
 def revision(
-    project_id: UUID, item_id: UUID, revision: int, principal=Depends(project_access)
+    project_id: UUID, item_id: UUID, revision: int, principal
 ):
     with project_transaction(principal) as conn:
         row = conn.execute(
@@ -130,9 +127,8 @@ def revision(
         return view(row)
 
 
-@router.put("/catalog/{item_id}")
 def save(
-    project_id: UUID, item_id: UUID, data: Definition, principal=Depends(project_access)
+    project_id: UUID, item_id: UUID, data: Definition, principal
 ):
     roles = (
         ("maintainer", "reviewer")
@@ -210,9 +206,8 @@ def save(
         return view(row)
 
 
-@router.get("/catalog/{item_id}/source")
 def source(
-    project_id: UUID, item_id: UUID, revision: int, principal=Depends(project_access)
+    project_id: UUID, item_id: UUID, revision: int, principal
 ):
     with project_transaction(principal) as conn:
         asset = resolve(
@@ -266,9 +261,8 @@ def case_references(conn, definition):
                 )
 
 
-@router.get("/suites/{item_id}/preview")
 def preview(
-    project_id: UUID, item_id: UUID, revision: int, principal=Depends(project_access)
+    project_id: UUID, item_id: UUID, revision: int, principal
 ):
     with project_transaction(principal) as conn:
         suite = resolve(

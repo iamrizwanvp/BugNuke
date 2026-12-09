@@ -3,7 +3,7 @@
 import json
 from typing import Annotated, Literal
 from uuid import UUID
-from fastapi import HTTPException
+from .errors import HTTPException
 from pydantic import BaseModel, ConfigDict, Field, StringConstraints, model_validator
 from sqlalchemy import text
 from .db import engine

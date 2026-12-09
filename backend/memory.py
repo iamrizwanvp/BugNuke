@@ -4,14 +4,13 @@ import json
 from typing import Literal
 from uuid import UUID, uuid5
 
-from fastapi import APIRouter, Depends, HTTPException, Query
+from .errors import HTTPException
 from pydantic import Field, model_validator
 from sqlalchemy import text
 
 from .catalog import Reference, resolve
 from .identity import Input, project_access, project_transaction, audit
 
-router = APIRouter(prefix="/api/v1/projects/{project_id}/memory")
 namespace = UUID("a77d17a3-46c2-4f2d-b7cb-e7ccb48c5abb")
 
 
@@ -124,14 +123,13 @@ def record_observation(conn, project, run):
     insert(conn, project, id, 1, definition)
 
 
-@router.get("")
 def search(
     project_id: UUID,
-    q: str = Query(default="", max_length=300),
+    q: str,
     state: Literal[
         "confirmed", "proposed", "observed", "rejected", "superseded", "all"
-    ] = "confirmed",
-    principal=Depends(project_access),
+    ],
+    principal,
 ):
     with project_transaction(principal) as conn:
         rows = conn.execute(
@@ -145,8 +143,7 @@ def search(
     return [view(row) for row in rows]
 
 
-@router.get("/{item_id}/revisions")
-def history(project_id: UUID, item_id: UUID, principal=Depends(project_access)):
+def history(project_id: UUID, item_id: UUID, principal):
     with project_transaction(principal) as conn:
         rows = conn.execute(
             text("SELECT * FROM memory_revision WHERE id=:id ORDER BY revision DESC"),
@@ -157,9 +154,8 @@ def history(project_id: UUID, item_id: UUID, principal=Depends(project_access)):
         return [view(row) for row in rows]
 
 
-@router.put("/{item_id}")
 def propose(
-    project_id: UUID, item_id: UUID, data: Proposal, principal=Depends(project_access)
+    project_id: UUID, item_id: UUID, data: Proposal, principal
 ):
     with project_transaction(principal, "maintainer", "reviewer", "author") as conn:
         lock(conn, project_id, item_id)
@@ -198,9 +194,8 @@ def propose(
         return view(saved)
 
 
-@router.post("/{item_id}/review")
 def review(
-    project_id: UUID, item_id: UUID, data: Decision, principal=Depends(project_access)
+    project_id: UUID, item_id: UUID, data: Decision, principal
 ):
     with project_transaction(principal, "maintainer", "reviewer") as conn:
         lock(conn, project_id, item_id)

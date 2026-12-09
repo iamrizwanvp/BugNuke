@@ -1,6 +1,6 @@
 """Django transport for reviewed catalog and suite history."""
 
-from fastapi import HTTPException
+from backend.errors import HTTPException
 from backend import catalog as service
 from .identity_views import endpoint
 

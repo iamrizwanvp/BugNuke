@@ -8,7 +8,7 @@ from datetime import datetime, timedelta, timezone
 from typing import Annotated, Literal
 from uuid import UUID, uuid4
 
-from fastapi import APIRouter, Depends, HTTPException, Request, Response
+from .errors import HTTPException
 from pydantic import BaseModel, ConfigDict, Field, SecretStr, field_validator
 from urllib.parse import urlsplit
 from .secrets import cipher
@@ -17,7 +17,6 @@ from sqlalchemy.exc import IntegrityError
 
 from .db import engine
 
-router = APIRouter(prefix="/api/v1")
 COOKIE = "bugnuke_session"
 LEGACY_ORG = UUID("00000000-0000-0000-0000-000000000001")
 LEGACY_PROJECT = UUID("00000000-0000-0000-0000-000000000002")
@@ -106,8 +105,10 @@ def set_scope(connection, project_id):
     )
 
 
-def authenticate(request: Request):
+def authenticate(request):
     token = request.cookies.get(COOKIE, "")
+    if not token:
+        raise HTTPException(401, "Sign in to BugNuke.")
     with engine.begin() as conn:
         row = (
             conn.execute(
@@ -129,7 +130,7 @@ def authenticate(request: Request):
     return dict(row)
 
 
-def project_access(project_id: UUID, session=Depends(authenticate)):
+def project_access(project_id: UUID, session):
     with engine.begin() as conn:
         row = (
             conn.execute(
@@ -217,8 +218,7 @@ def throttle(request, email):
     return True
 
 
-@router.post("/auth/register")
-def register(data: Registration, request: Request, response: Response):
+def register(data: Registration, request, response):
     if not throttle(request, data.email):
         raise HTTPException(429, "Too many sign-in attempts. Try again in 15 minutes.")
     uid, org, project = uuid4(), uuid4(), uuid4()
@@ -271,8 +271,7 @@ def register(data: Registration, request: Request, response: Response):
     return {"csrf": csrf}
 
 
-@router.post("/auth/login")
-def login(data: Credentials, request: Request, response: Response):
+def login(data: Credentials, request, response):
     if not throttle(request, data.email):
         raise HTTPException(429, "Too many sign-in attempts. Try again in 15 minutes.")
     with engine.begin() as conn:
@@ -300,8 +299,7 @@ def login(data: Credentials, request: Request, response: Response):
         }
 
 
-@router.get("/auth/session")
-def session(response: Response, user=Depends(authenticate)):
+def session(response, user):
     response.headers["Cache-Control"] = "no-store"
     with engine.begin() as conn:
         projects = (
@@ -323,8 +321,7 @@ def session(response: Response, user=Depends(authenticate)):
     }
 
 
-@router.post("/auth/rotate")
-def rotate(request: Request, response: Response, user=Depends(authenticate)):
+def rotate(request, response, user):
     with engine.begin() as conn:
         old = conn.execute(
             text("DELETE FROM app_session WHERE token_hash=:token RETURNING user_id"),
@@ -339,8 +336,7 @@ def rotate(request: Request, response: Response, user=Depends(authenticate)):
         }
 
 
-@router.post("/auth/logout")
-def logout(response: Response, user=Depends(authenticate)):
+def logout(response, user):
     with engine.begin() as conn:
         conn.execute(
             text("DELETE FROM app_session WHERE token_hash=:token"),
@@ -350,8 +346,7 @@ def logout(response: Response, user=Depends(authenticate)):
     return {"status": "signed_out"}
 
 
-@router.post("/organizations/{organization_id}/projects")
-def create_project(organization_id: UUID, data: Named, user=Depends(authenticate)):
+def create_project(organization_id: UUID, data: Named, user):
     pid = uuid4()
     with engine.begin() as conn:
         # org_member tracks owners, project_member holds delegated project access.
@@ -376,8 +371,7 @@ def create_project(organization_id: UUID, data: Named, user=Depends(authenticate
     return {"id": pid}
 
 
-@router.put("/projects/{project_id}/members")
-def membership(project_id: UUID, data: Membership, principal=Depends(project_access)):
+def membership(project_id: UUID, data: Membership, principal):
     require_role(principal, "maintainer")
     with project_transaction(principal, "maintainer") as conn:
         member = conn.execute(
@@ -400,8 +394,7 @@ def membership(project_id: UUID, data: Membership, principal=Depends(project_acc
     return {"status": "updated"}
 
 
-@router.get("/projects/{project_id}/audit")
-def audit_history(project_id: UUID, principal=Depends(project_access)):
+def audit_history(project_id: UUID, principal):
     require_role(principal, "maintainer", "reviewer")
     with project_transaction(principal, "maintainer", "reviewer") as conn:
         set_scope(conn, project_id)
@@ -448,8 +441,7 @@ class Environment(Input):
         return value
 
 
-@router.get("/projects/{project_id}/environments")
-def environments(project_id: UUID, principal=Depends(project_access)):
+def environments(project_id: UUID, principal):
     with project_transaction(principal) as conn:
         rows = (
             conn.execute(
@@ -464,8 +456,7 @@ def environments(project_id: UUID, principal=Depends(project_access)):
     return [dict(row) for row in rows]
 
 
-@router.put("/projects/{project_id}/environments")
-def environment(project_id: UUID, data: Environment, principal=Depends(project_access)):
+def environment(project_id: UUID, data: Environment, principal):
     with project_transaction(principal, "maintainer") as conn:
         conn.execute(
             text("SELECT pg_advisory_xact_lock(hashtextextended(:key,0))"),

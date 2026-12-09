@@ -1,6 +1,6 @@
 # BugNuke
 
-BugNuke is a QA workspace for web, Android, API and performance testing. The current server workspace supports organizations, projects and reviewed manual QA. It stores business-rule cases, approvals and manual results in PostgreSQL and serves the Next.js dashboard through FastAPI.
+BugNuke is a QA workspace for web, Android, API and performance testing. The current server workspace supports organizations, projects and reviewed manual QA. It stores business-rule cases, approvals and manual results in PostgreSQL and serves the Next.js dashboard through Django.
 
 ## Start the local workspace
 
@@ -35,7 +35,7 @@ alembic -c backend/alembic.ini upgrade head
 uvicorn backend.django_app.asgi:application --host 127.0.0.1 --port 8000
 ```
 
-The local API documentation is at http://localhost:8000/docs. After signing in, use `GET /api/v1/projects/{project}/workspace` to read the case heads and runs, `PUT /api/v1/projects/{project}/cases/{uuid}` to save a revision, and `PUT /api/v1/projects/{project}/manual-runs/{uuid}` to record a result. The API validates approval, rejects stale edits and binds a result to a stored approved revision. Replaying an identical submission preserves its identity.
+After signing in, use `GET /api/v1/projects/{project}/workspace` to read the case heads and runs, `PUT /api/v1/projects/{project}/cases/{uuid}` to save a revision, and `PUT /api/v1/projects/{project}/manual-runs/{uuid}` to record a result. The API validates approval, rejects stale edits and binds a result to a stored approved revision. Replaying an identical submission preserves its identity.
 
 ## Frontend demo
 
@@ -108,6 +108,6 @@ Enter the token at the hidden prompt. The client saves its private identity in `
 
 Refresh the runner list to inspect its last contact. Maintainers can revoke a runner or all unused pairing tokens. Runner credentials expire after ninety days. This milestone supports enrollment and reconnect only. Dispatch, durable leases and execution follow in the next runner loops; Playwright, Android and other engines are not enabled by enrollment.
 
-## Django migration in progress
+## Django backend
 
-The backend is migrating to Django at the user's request. Start the current server with `uvicorn backend.django_app.asgi:application`. Django serves the dashboard document and health endpoints; the remaining product APIs temporarily use the existing compatibility application. The frontend and retained PostgreSQL history continue to work during the migration. Run `python manage.py check` to validate Django configuration. Continue using the documented Alembic upgrade command for the existing schema. Django authentication/ORM ownership transfer is the next migration work; the rewrite is not yet complete.
+Django serves the dashboard and API through `backend.django_app.asgi:application`. The API continues to use the existing PostgreSQL tables and transaction services. Alembic remains responsible for schema upgrades.

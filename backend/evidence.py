@@ -2,13 +2,12 @@
 
 import hashlib
 from uuid import UUID
-from fastapi import APIRouter, Depends, HTTPException, Request, Response
+from .errors import HTTPException
 from sqlalchemy import text
-from starlette.concurrency import run_in_threadpool
+from django.http import HttpResponse
 from .identity import project_access, project_transaction, audit, require_role
 from .storage import write_blob, blob_path
 
-router = APIRouter(prefix="/api/v1/projects/{project_id}")
 types = {
     "image/png": (5 * 1024 * 1024, "png"),
     "image/jpeg": (5 * 1024 * 1024, "jpg"),
@@ -76,32 +75,7 @@ def store(project, run_id, id, mime, body, principal):
     return {"id": id, "digest": digest, "mime": mime, "size": len(body)}
 
 
-@router.put("/runs/{run_id}/evidence/{item_id}")
-async def upload(
-    project_id: UUID,
-    run_id: UUID,
-    item_id: UUID,
-    request: Request,
-    principal=Depends(project_access),
-):
-    require_role(principal, "maintainer", "reviewer", "author")
-    mime = request.headers.get("content-type", "").split(";")[0]
-    if mime not in types:
-        raise HTTPException(415, "Attach a PNG, JPEG, WebP or WebM file.")
-    content = bytearray()
-    async for chunk in request.stream():
-        if len(content) + len(chunk) > types[mime][0]:
-            raise HTTPException(413, "Evidence exceeds the file-size limit.")
-        content.extend(chunk)
-    if not valid_header(mime, content):
-        raise HTTPException(422, "The file header does not match its evidence type.")
-    return await run_in_threadpool(
-        store, project_id, run_id, item_id, mime, bytes(content), principal
-    )
-
-
-@router.get("/runs/{run_id}/evidence")
-def list_evidence(project_id: UUID, run_id: UUID, principal=Depends(project_access)):
+def list_evidence(project_id: UUID, run_id: UUID, principal):
     with project_transaction(principal) as conn:
         if not conn.execute(
             text("SELECT 1 FROM manual_result WHERE id=:id"), {"id": run_id}
@@ -120,8 +94,7 @@ def list_evidence(project_id: UUID, run_id: UUID, principal=Depends(project_acce
     return [dict(row) for row in rows]
 
 
-@router.get("/evidence/{item_id}/content")
-def download(project_id: UUID, item_id: UUID, principal=Depends(project_access)):
+def download(project_id: UUID, item_id: UUID, principal):
     with project_transaction(principal) as conn:
         row = (
             conn.execute(
@@ -141,9 +114,9 @@ def download(project_id: UUID, item_id: UUID, principal=Depends(project_access))
         or hashlib.sha256(content).hexdigest() != row["digest"]
     ):
         raise HTTPException(503, "Evidence verification failed.")
-    return Response(
+    return HttpResponse(
         content,
-        media_type=row["mime"],
+        content_type=row["mime"],
         headers={
             "X-Content-Type-Options": "nosniff",
             "Content-Disposition": 'attachment; filename="evidence-'

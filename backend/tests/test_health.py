@@ -1,10 +1,10 @@
 import unittest
 from unittest.mock import patch
 
-from fastapi.testclient import TestClient
+from starlette.testclient import TestClient
 from sqlalchemy.exc import OperationalError
 
-from backend.app import app
+from backend.django_app.asgi import application as app
 
 
 class HealthTests(unittest.TestCase):

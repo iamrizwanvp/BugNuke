@@ -5,7 +5,7 @@ import secrets
 from datetime import datetime, timedelta, timezone
 from typing import Literal
 from uuid import UUID
-from fastapi import APIRouter, Depends, HTTPException
+from .errors import HTTPException
 from pydantic import Field
 from sqlalchemy import text
 
@@ -13,7 +13,6 @@ from .identity import Input, project_access, project_transaction, digest
 from .catalog import case_references
 from .results import results_query, run_view
 
-router = APIRouter(prefix="/api/v1/projects/{project_id}/runs")
 
 
 class Retest(Input):
@@ -32,9 +31,8 @@ def environment_revision(conn, name):
     ).scalar_one_or_none()
 
 
-@router.post("/{run_id}/retest-preview")
 def preview(
-    project_id: UUID, run_id: UUID, data: Retest, principal=Depends(project_access)
+    project_id: UUID, run_id: UUID, data: Retest, principal
 ):
     with project_transaction(principal, "maintainer", "reviewer", "author") as conn:
         row = conn.execute(
@@ -154,9 +152,8 @@ class Start(Input):
     run_id: UUID
 
 
-@router.post("/{run_id}/retest-start")
 def start(
-    project_id: UUID, run_id: UUID, data: Start, principal=Depends(project_access)
+    project_id: UUID, run_id: UUID, data: Start, principal
 ):
     with project_transaction(principal, "maintainer", "reviewer", "author") as conn:
         if conn.execute(

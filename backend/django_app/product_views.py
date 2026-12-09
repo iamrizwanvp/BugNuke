@@ -2,7 +2,7 @@
 
 from django.http import HttpResponse
 from django.urls import path
-from fastapi import HTTPException
+from backend.errors import HTTPException
 from backend import defects, evidence, memory, retests
 from backend.identity import require_role
 from .identity_views import endpoint
@@ -56,7 +56,7 @@ def upload(request, response, user, principal, data, project_id, run_id, item_id
 def download(request, response, user, principal, data, project_id, item_id):
     result = evidence.download(project_id, item_id, principal)
     return HttpResponse(
-        result.body, status=result.status_code, headers=dict(result.headers)
+        result.content, status=result.status_code, headers=dict(result.headers)
     )
 
 

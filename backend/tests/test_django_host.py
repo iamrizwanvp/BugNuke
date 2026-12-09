@@ -1,6 +1,6 @@
 import unittest
-from unittest.mock import patch
-from fastapi.testclient import TestClient
+from pathlib import Path
+from starlette.testclient import TestClient
 from backend.django_app.asgi import application
 
 
@@ -19,3 +19,18 @@ class DjangoHostTests(unittest.TestCase):
             ).status_code,
             400,
         )
+
+
+    @unittest.skipUnless(
+        (Path(__file__).resolve().parents[2] / "frontend/out/icon.svg").is_file(),
+        "requires the frontend export",
+    )
+    def test_dashboard_and_exported_asset(self):
+        client = TestClient(application, base_url="http://localhost")
+        page = client.get("/")
+        self.assertEqual(page.status_code, 200)
+        self.assertIn('name="bugnuke-api"', page.text)
+        with client.stream("GET", "/icon.svg") as icon:
+            self.assertEqual(icon.status_code, 200)
+            self.assertIn("image/svg+xml", icon.headers["content-type"])
+            self.assertIn(b"<svg", icon.read())

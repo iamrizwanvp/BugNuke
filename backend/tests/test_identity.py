@@ -2,8 +2,8 @@ import os
 import unittest
 from uuid import uuid4
 from sqlalchemy import text
-from fastapi.testclient import TestClient
-from backend.app import app
+from starlette.testclient import TestClient
+from backend.django_app.asgi import application as app
 from backend.db import engine
 from backend.identity import COOKIE, set_scope
 from support import account

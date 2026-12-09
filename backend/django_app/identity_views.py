@@ -4,7 +4,7 @@ from functools import wraps
 from types import SimpleNamespace
 from django.http import JsonResponse, HttpResponse
 from pydantic import ValidationError
-from fastapi import HTTPException
+from backend.errors import HTTPException
 from backend import identity as service
 
 

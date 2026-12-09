@@ -2,8 +2,8 @@ import os
 import unittest
 from concurrent.futures import ThreadPoolExecutor
 from uuid import uuid4
-from fastapi.testclient import TestClient
-from backend.app import app
+from starlette.testclient import TestClient
+from backend.django_app.asgi import application as app
 from backend.identity import COOKIE
 from support import account
 

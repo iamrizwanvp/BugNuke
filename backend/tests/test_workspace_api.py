@@ -56,8 +56,8 @@ class WorkspaceAPITests(unittest.TestCase):
         )
         case.update(revision=2, approved=False, then="New expectation")
         self.assertEqual(client.put(case_url, json=case).json()["revision"], 3)
-        from fastapi.testclient import TestClient
-        from backend.app import app
+        from starlette.testclient import TestClient
+        from backend.django_app.asgi import application as app
 
         fresh = TestClient(app, base_url="http://localhost")
         fresh.cookies.set(COOKIE, client.cookies.get(COOKIE))
