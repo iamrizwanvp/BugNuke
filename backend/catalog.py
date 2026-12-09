@@ -10,7 +10,7 @@ from .errors import HTTPException
 from pydantic import Field, model_validator
 from sqlalchemy import text
 
-from .identity import Input, project_transaction, audit
+from .identity import Input
 from .storage import blob_path, write_blob
 
 Kind = Literal["module", "workflow", "requirement", "dataset", "suite", "automation"]
@@ -108,85 +108,6 @@ def source_path(project_id, digest):
 
 def persist_source(project_id, source):
     return write_blob("automation", project_id, source.encode())
-
-
-def save(
-    project_id: UUID, item_id: UUID, data: Definition, principal
-):
-    roles = (
-        ("maintainer", "reviewer")
-        if data.approved
-        else ("maintainer", "reviewer", "author")
-    )
-    with project_transaction(principal, *roles) as conn:
-        conn.execute(
-            text("SELECT pg_advisory_xact_lock(hashtextextended(:key,0))"),
-            {"key": str(project_id) + str(item_id)},
-        )
-        head = conn.execute(
-            text(
-                "SELECT * FROM catalog_revision WHERE id=:id ORDER BY revision DESC LIMIT 1"
-            ),
-            {"id": item_id},
-        ).first()
-        version = head.revision if head else 0
-        payload = data.model_dump(
-            mode="json", exclude={"revision", "code"}, exclude_none=True
-        )
-        if data.module_ref:
-            resolve(conn, data.module_ref, "module", data.approved)
-        if data.workflow_ref:
-            workflow = resolve(conn, data.workflow_ref, "workflow", data.approved)
-            if data.module_ref and workflow["module_ref"] != data.module_ref.model_dump(
-                mode="json"
-            ):
-                raise HTTPException(422, "Workflow and module revisions do not match.")
-        for ref in data.case_refs:
-            case = conn.execute(
-                text(
-                    "SELECT definition FROM case_revision WHERE case_id=:id AND revision=:rev"
-                ),
-                {"id": ref.id, "rev": ref.revision},
-            ).scalar_one_or_none()
-            if not case or data.approved and not case["approved"]:
-                raise HTTPException(422, "Select an available approved case revision.")
-        refs = [(r.id, r.revision) for r in data.case_refs]
-        if len(refs) != len(set(refs)):
-            raise HTTPException(422, "Select each case revision once.")
-        if data.code is not None:
-            try:
-                payload["digest"] = persist_source(project_id, data.code)
-            except OSError:
-                raise HTTPException(
-                    503, "Automation source storage is unavailable."
-                ) from None
-        if (
-            head
-            and head.definition == payload
-            and data.revision in (version, version - 1)
-        ):
-            return view(head)
-        if data.revision != version:
-            raise HTTPException(
-                409, "The catalogue entry changed. Reload its latest revision."
-            )
-        if head and head.kind != data.kind:
-            raise HTTPException(409, "Keep the original entry type when revising it.")
-        row = conn.execute(
-            text("""INSERT INTO catalog_revision(project_id,id,revision,kind,definition)
-            VALUES(:project,:id,:rev,:kind,CAST(:definition AS jsonb)) RETURNING *"""),
-            {
-                "project": project_id,
-                "id": item_id,
-                "rev": version + 1,
-                "kind": data.kind,
-                "definition": json.dumps(payload),
-            },
-        ).one()
-        audit(
-            conn, principal, "catalog.approved" if data.approved else "catalog.drafted"
-        )
-        return view(row)
 
 
 def retained_source(project_id, digest):

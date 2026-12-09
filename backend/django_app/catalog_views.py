@@ -2,6 +2,7 @@
 
 from functools import partial
 
+from django.db import connection
 from django.db.models import F, Window
 from django.db.models.functions import RowNumber
 
@@ -9,7 +10,7 @@ from backend.errors import HTTPException
 from backend import catalog as service
 from .catalog_queries import resolve_revision
 from .identity_views import endpoint, project_transaction
-from .models import CaseRevision, CatalogRevision
+from .models import AuditEvent, CaseRevision, CatalogRevision
 
 
 @endpoint(["GET"], project=True)
@@ -32,7 +33,75 @@ def catalog(request, response, user, principal, data, project_id):
 
 @endpoint(["PUT"], service.Definition, project=True)
 def save(request, response, user, principal, data, project_id, item_id):
-    return service.save(project_id, item_id, data, principal)
+    roles = (
+        ("maintainer", "reviewer")
+        if data.approved
+        else ("maintainer", "reviewer", "author")
+    )
+    with project_transaction(principal, *roles) as scoped_project:
+        with connection.cursor() as cursor:
+            cursor.execute(
+                "SELECT pg_advisory_xact_lock(hashtextextended(%s, 0))",
+                [str(scoped_project) + str(item_id)],
+            )
+        head = (
+            CatalogRevision.objects.filter(project_id=scoped_project, id=item_id)
+            .order_by("-revision")
+            .first()
+        )
+        version = head.revision if head else 0
+        payload = data.model_dump(
+            mode="json", exclude={"revision", "code"}, exclude_none=True
+        )
+        if data.module_ref:
+            resolve_revision(scoped_project, data.module_ref, "module", data.approved)
+        if data.workflow_ref:
+            workflow = resolve_revision(scoped_project, data.workflow_ref, "workflow", data.approved)
+            if data.module_ref and workflow["module_ref"] != data.module_ref.model_dump(
+                mode="json"
+            ):
+                raise HTTPException(422, "Workflow and module revisions do not match.")
+        for ref in data.case_refs:
+            case = (
+                CaseRevision.objects.filter(
+                    project_id=scoped_project, case_id=ref.id, revision=ref.revision
+                )
+                .values_list("definition", flat=True)
+                .first()
+            )
+            if not case or data.approved and not case["approved"]:
+                raise HTTPException(422, "Select an available approved case revision.")
+        refs = [(r.id, r.revision) for r in data.case_refs]
+        if len(refs) != len(set(refs)):
+            raise HTTPException(422, "Select each case revision once.")
+        if data.code is not None:
+            try:
+                payload["digest"] = service.persist_source(scoped_project, data.code)
+            except OSError:
+                raise HTTPException(
+                    503, "Automation source storage is unavailable."
+                ) from None
+        if (
+            head
+            and head.definition == payload
+            and data.revision in (version, version - 1)
+        ):
+            return service.view(head)
+        if data.revision != version:
+            raise HTTPException(
+                409, "The catalogue entry changed. Reload its latest revision."
+            )
+        if head and head.kind != data.kind:
+            raise HTTPException(409, "Keep the original entry type when revising it.")
+        row = CatalogRevision.objects.create(
+            project_id=scoped_project, id=item_id, revision=version + 1,
+            kind=data.kind, definition=payload,
+        )
+        AuditEvent.objects.create(
+            project_id=scoped_project, user_id=principal["user_id"],
+            action="catalog.approved" if data.approved else "catalog.drafted",
+        )
+        return service.view(row)
 
 
 @endpoint(["GET"], project=True)

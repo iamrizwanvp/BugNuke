@@ -342,3 +342,7 @@ Suite previews now resolve approved suite revisions, pinned case revisions, and 
 ### Django ORM automation source lookup
 
 Automation source retrieval resolves the requested catalog revision through Django ORM under project scope. The existing private file lookup and checksum verification still apply. The catalog test verifies retrieval of the pinned source and rejection of a missing revision. All 24 backend tests and the legacy upgrade witness passed.
+
+### Django ORM catalog revision saves
+
+Catalog revisions now save through Django ORM. The same transaction validates pinned inputs, serializes edits, rejects stale revisions, and records the audit event. Automation source remains in private checksum-addressed storage. All 24 backend tests and the legacy upgrade witness passed.
