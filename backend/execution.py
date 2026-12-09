@@ -25,6 +25,9 @@ class Submit(Input):
 class OutboxAck(Input):
     id: UUID
 
+class Retry(Input):
+    job_id: UUID
+
 
 def view(row):
     return {
@@ -153,3 +156,20 @@ def ack_outbox(project_id: UUID, data: OutboxAck, principal):
             raise HTTPException(404, "Outbox intent unavailable or already acknowledged.")
         audit(conn, principal, "execution.outbox_acknowledged")
         return {"id": row.id, "acknowledged": True}
+
+
+def retry(project_id: UUID, job_id: UUID, data: Retry, principal):
+    with project_transaction(principal, "maintainer", "reviewer", "author") as conn:
+        lock(conn, project_id, job_id)
+        prior = conn.execute(text("SELECT * FROM execution_job WHERE id=:id FOR UPDATE"), {"id": data.job_id}).first()
+        if not prior or prior.state not in ("timed_out", "failed"):
+            raise HTTPException(409, "Only a timed-out or failed job can be retried.")
+        new_id = job_id
+        generation = prior.generation + 1
+        saved = conn.execute(text("""INSERT INTO execution_job(project_id,id,manifest,retry_of,generation)
+                                    VALUES(:project,:id,:manifest,:retry_of,:generation) RETURNING *"""),
+                              {"project": project_id, "id": new_id, "manifest": json.dumps(prior.manifest), "retry_of": data.job_id, "generation": generation}).one()
+        conn.execute(text("INSERT INTO execution_outbox(project_id,id,job_id,kind,payload) VALUES(:project,:id,:job,'job_queued',CAST(:payload AS jsonb))"),
+                     {"project": project_id, "id": uuid4(), "job": new_id, "payload": json.dumps({"job_id": str(new_id), "retry_of": str(data.job_id), "generation": generation})})
+        audit(conn, principal, "execution.retried")
+        return view(saved)
