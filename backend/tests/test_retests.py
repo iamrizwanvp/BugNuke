@@ -46,11 +46,11 @@ class RetestTests(unittest.TestCase):
         failed = client.put(path + "/manual-runs/" + rid, json=result)
         self.assertEqual(failed.status_code, 200, failed.text)
         self.assertEqual(len(failed.json()["checks"]), 2)
-        defect = client.put(
-            path + "/defects/" + did,
-            json={"source_run_id": rid, "title": "Order bypasses approval"},
-        )
+        defect_path = path + "/defects/" + did
+        draft = {"source_run_id": rid, "title": "Order bypasses approval"}
+        defect = client.put(defect_path, json=draft)
         self.assertEqual(defect.status_code, 200, defect.text)
+        self.assertEqual(client.put(defect_path, json=draft).json(), defect.json())
         self.assertEqual(
             client.post(
                 path + "/defects/" + did + "/review",
@@ -58,6 +58,11 @@ class RetestTests(unittest.TestCase):
             ).status_code,
             200,
         )
+        stale_review = client.post(
+            defect_path + "/review", json={"revision": 1, "state": "rejected"}
+        )
+        self.assertEqual(stale_review.status_code, 409)
+        self.assertEqual(stale_review.json()["detail"], "Defect changed. Review its current revision.")
         eid = str(uuid4())
         content = b"\x89PNG\r\n\x1a\nfixture"
         evidence = client.put(

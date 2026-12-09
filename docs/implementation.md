@@ -366,3 +366,7 @@ Retest previews now read and persist their manifests through Django ORM in the e
 ### Django ORM defect listing and history
 
 The defect list now reads the latest revision per defect through Django ORM. The history endpoint returns immutable revisions newest first. Both operations use the existing project membership and PostgreSQL scope checks. The retest regression test verifies the complete defect lifecycle in history and confirms that other projects cannot read it. All 24 backend tests and the legacy upgrade witness passed.
+
+### Django ORM defect drafts and reviews
+
+Defect drafts and review decisions now write revisions and audit events through Django ORM in one project-scoped transaction. The existing locks, state transitions, and verification run checks remain in effect. The retest regression test verifies draft replay, rejection of stale reviews, and the full defect lifecycle. All 24 backend tests and the legacy upgrade witness passed.

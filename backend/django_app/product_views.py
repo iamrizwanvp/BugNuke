@@ -10,7 +10,7 @@ from backend import defects, evidence, memory, retests
 from backend.identity import require_role
 from .identity_views import endpoint, project_transaction
 from .models import DefectRevision, MemoryRevision
-from . import memory_writes, result_writes
+from . import defect_writes, memory_writes, result_writes
 
 urlpatterns = []
 PREFIX = "api/v1/projects/<uuid:project_id>/"
@@ -136,8 +136,8 @@ route("memory/<uuid:item_id>", "PUT", memory_writes.propose, memory.Proposal)
 route("memory/<uuid:item_id>/review", "POST", memory_writes.review, memory.Decision)
 route("defects", "GET", defect_list)
 route("defects/<uuid:item_id>/revisions", "GET", defect_history)
-route("defects/<uuid:item_id>", "PUT", defects.draft, defects.Draft)
-route("defects/<uuid:item_id>/review", "POST", defects.review, defects.Review)
+route("defects/<uuid:item_id>", "PUT", defect_writes.draft, defects.Draft)
+route("defects/<uuid:item_id>/review", "POST", defect_writes.review, defects.Review)
 route("runs/<uuid:run_id>/retest-preview", "POST", result_writes.preview, retests.Retest)
 route("runs/<uuid:run_id>/retest-start", "POST", result_writes.start, retests.Start)
 route("runs/<uuid:run_id>/evidence", "GET", evidence.list_evidence)
