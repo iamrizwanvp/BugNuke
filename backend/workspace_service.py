@@ -6,7 +6,6 @@ from uuid import UUID
 from .errors import HTTPException
 from pydantic import BaseModel, ConfigDict, Field, StringConstraints, model_validator
 from sqlalchemy import text
-from .db import engine
 from .identity import set_scope, require_role, audit, digest, project_transaction
 from .catalog import Reference, case_references
 from .memory import record_observation
@@ -87,24 +86,6 @@ class Observation(Payload):
         str, StringConstraints(strip_whitespace=True, min_length=1, max_length=600)
     ]
     passed: bool
-
-
-def workspace(project_id: UUID, principal):
-    with engine.connect().execution_options(
-        isolation_level="REPEATABLE READ"
-    ) as conn, conn.begin():
-        set_scope(conn, project_id)
-        cases = conn.execute(
-            text(
-                """SELECT * FROM (SELECT DISTINCT ON (case_id) * FROM case_revision
-                    ORDER BY case_id, revision DESC) heads ORDER BY saved_at DESC, case_id"""
-            )
-        )
-        runs = conn.execute(text(results_query + " ORDER BY recorded_at DESC, id"))
-        return {
-            "cases": [case_view(c) for c in cases],
-            "runs": [run_view(r) for r in runs],
-        }
 
 
 def lock(conn, key):

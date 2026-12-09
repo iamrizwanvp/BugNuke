@@ -8,9 +8,11 @@ from backend.identity import digest
 
 
 @contextmanager
-def runtime_transaction():
+def runtime_transaction(*, repeatable_read=False):
     with transaction.atomic():
         with connection.cursor() as cursor:
+            if repeatable_read:
+                cursor.execute("SET TRANSACTION ISOLATION LEVEL REPEATABLE READ")
             cursor.execute("SET LOCAL ROLE bugnuke_runtime")
         yield
 

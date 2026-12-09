@@ -322,3 +322,7 @@ Sign-in, registration and runner pairing now use Django's database connection fo
 ### Django ORM case revision history
 
 The case revision endpoint reads immutable history through Django ORM under the existing project membership lock and PostgreSQL scope. Revisions remain newest first. The regression check verifies that a historical expectation survives a later edit. All 24 backend tests and the legacy upgrade check passed.
+
+### Django ORM workspace dashboard read
+
+The workspace reads current case revisions and historical manual results through Django ORM in a repeatable-read PostgreSQL transaction. Each result uses the exact case revision recorded with it. Existing sort order and project scope are preserved. All 24 backend tests and the legacy upgrade witness passed.

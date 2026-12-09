@@ -102,3 +102,22 @@ class CaseRevision(models.Model):
     class Meta:
         managed = False
         db_table = "case_revision"
+
+
+class ManualResult(models.Model):
+    pk = models.CompositePrimaryKey("project_id", "id")
+    project = models.ForeignKey(Project, on_delete=models.DO_NOTHING)
+    id = models.UUIDField()
+    case_id = models.UUIDField()
+    revision = models.IntegerField()
+    environment = models.TextField()
+    build = models.TextField()
+    observed = models.TextField()
+    passed = models.BooleanField()
+    recorded_at = models.DateTimeField(db_default=TransactionNow())
+    checks = models.JSONField(null=True)
+    context = models.JSONField()
+
+    class Meta:
+        managed = False
+        db_table = "manual_result"
