@@ -104,7 +104,9 @@ def cancel(project_id: UUID, job_id: UUID, principal=Depends(project_access)):
     with project_transaction(principal, "maintainer", "reviewer", "author") as conn:
         lock(conn, project_id, job_id)
         row = conn.execute(
-            text("UPDATE execution_job SET state='cancelled' WHERE id=:id RETURNING *"),
+            text(
+                "UPDATE execution_job SET state=CASE WHEN state IN ('queued','running') THEN 'cancelled' ELSE state END WHERE id=:id RETURNING *"
+            ),
             {"id": job_id},
         ).first()
         if not row:

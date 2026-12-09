@@ -1,5 +1,7 @@
 import os
 import unittest
+from unittest.mock import patch
+from datetime import datetime, timedelta, timezone
 from uuid import uuid4
 from fastapi.testclient import TestClient
 from backend.app import app
@@ -83,4 +85,112 @@ class ExecutionTests(unittest.TestCase):
                 json={**request, "adapter": "web_playwright"},
             ).status_code,
             422,
+        )
+
+        # Run a fresh synthetic job through its bounded lease.
+        jid2 = str(uuid4())
+        self.assertEqual(
+            client.put(path + "/execution/jobs/" + jid2, json=request).status_code, 202
+        )
+        runner_path = path + "/runners/" + identity["runner_id"]
+        headers = {"authorization": "Bearer " + identity["credential"]}
+        lease = {
+            "claim_id": str(uuid4()),
+            "lease_token": "fixture-opaque-token-0123456789abcdef",
+        }
+        claimed = agent.post(runner_path + "/claims", json=lease, headers=headers)
+        self.assertEqual(claimed.status_code, 200, claimed.text)
+        self.assertEqual(claimed.json()["job_id"], jid2)
+        self.assertEqual(
+            agent.post(runner_path + "/claims", json=lease, headers=headers).json(),
+            claimed.json(),
+        )
+        endpoint = runner_path + "/jobs/" + jid2
+        self.assertEqual(
+            agent.post(endpoint + "/renew", json=lease, headers=headers).status_code,
+            200,
+        )
+        self.assertEqual(
+            agent.post(
+                endpoint + "/complete",
+                json={
+                    **lease,
+                    "lease_token": "different-token-0123456789abcdefabcdef",
+                    "outcome": "passed",
+                    "classification": "fixture_noop",
+                },
+                headers=headers,
+            ).status_code,
+            409,
+        )
+        completion = {**lease, "outcome": "passed", "classification": "fixture_noop"}
+        result = agent.post(endpoint + "/complete", json=completion, headers=headers)
+        self.assertEqual(result.status_code, 200, result.text)
+        self.assertEqual(
+            agent.post(endpoint + "/complete", json=completion, headers=headers).json(),
+            result.json(),
+        )
+        self.assertEqual(
+            agent.post(
+                endpoint + "/complete",
+                json={**completion, "outcome": "failed"},
+                headers=headers,
+            ).status_code,
+            409,
+        )
+        self.assertEqual(
+            client.post(path + "/execution/jobs/" + jid2 + "/cancel", json={}).json()[
+                "state"
+            ],
+            "passed",
+        )
+
+        expired_id = str(uuid4())
+        client.put(path + "/execution/jobs/" + expired_id, json=request)
+        expired_lease = {**lease, "claim_id": str(uuid4())}
+        agent.post(runner_path + "/claims", json=expired_lease, headers=headers)
+        with patch(
+            "backend.leases.now",
+            return_value=datetime.now(timezone.utc) + timedelta(minutes=6),
+        ):
+            self.assertEqual(
+                agent.post(
+                    runner_path + "/jobs/" + expired_id + "/renew",
+                    json=expired_lease,
+                    headers=headers,
+                ).status_code,
+                409,
+            )
+            self.assertEqual(
+                agent.post(
+                    runner_path + "/jobs/" + expired_id + "/complete",
+                    json={
+                        **expired_lease,
+                        "outcome": "passed",
+                        "classification": "fixture_noop",
+                    },
+                    headers=headers,
+                ).status_code,
+                409,
+            )
+            replay = agent.post(
+                runner_path + "/claims", json=expired_lease, headers=headers
+            )
+            self.assertEqual(replay.json()["state"], "timed_out")
+        cancelled_id = str(uuid4())
+        client.put(path + "/execution/jobs/" + cancelled_id, json=request)
+        cancelled_lease = {**lease, "claim_id": str(uuid4())}
+        agent.post(runner_path + "/claims", json=cancelled_lease, headers=headers)
+        client.post(path + "/execution/jobs/" + cancelled_id + "/cancel", json={})
+        self.assertEqual(
+            agent.post(
+                runner_path + "/jobs/" + cancelled_id + "/complete",
+                json={
+                    **cancelled_lease,
+                    "outcome": "passed",
+                    "classification": "fixture_noop",
+                },
+                headers=headers,
+            ).status_code,
+            409,
         )

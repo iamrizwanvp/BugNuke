@@ -25,3 +25,9 @@ Kill and restart the runner during a leased fixture. Restart control-plane proce
 ### Implemented admission slice
 
 PUT `/api/v1/projects/{project}/execution/jobs/{job_uuid}` returns 202 after durable storage. Supply case_id, revision, runner_id, environment, build and adapter=fixture_noop. An identical request preserves its identity and state; a changed request returns 409. GET the collection to inspect the latest 100 jobs. POST `/{job_uuid}/cancel` persists cancellation. Current responses report execution_enabled=false. No claims or engine execution are available yet.
+
+### Implemented single-attempt leases
+
+POST `/api/v1/projects/{project}/runners/{runner}/claims` accepts claim_id and lease_token (32–100 characters). The client must retain a cryptographically random token before claiming; retrying that identity recovers an assignment. The server retains only the hash. A response is either state=idle or the job ID, pinned manifest, generation=1, lease expiry, deadline and state. One live lease is permitted per runner.
+
+POST `/jobs/{job}/renew` under the runner prefix accepts the same identity. POST `/jobs/{job}/complete` additionally accepts outcome=passed|failed and classification=fixture_noop. Both authenticate the runner bearer credential and lease. Matching completion retries return the original state. An expired/cancelled lease or conflicting completion returns 409. Expired jobs become timed_out on the next claim; they are not automatically replayed. This protocol currently has one attempt and no automatic engine execution. Events, retry generations and background reconciliation are pending.

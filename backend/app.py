@@ -19,6 +19,7 @@ from .results import case_view, run_view, results_query, steps
 from .retests import router as retest_router, consume, environment_revision
 from .defects import router as defect_router
 from .evidence import router as evidence_router
+from .leases import router as lease_router
 from .execution import router as execution_router
 from .runners import router as runner_router
 from .db import engine
@@ -334,6 +335,7 @@ app.include_router(defect_router)
 app.include_router(evidence_router)
 app.include_router(runner_router)
 app.include_router(execution_router)
+app.include_router(lease_router)
 
 
 app.mount("/", StaticFiles(directory=site, check_dir=False), name="frontend")
