@@ -11,7 +11,6 @@ from uuid import UUID, uuid4
 from .errors import HTTPException
 from pydantic import BaseModel, ConfigDict, Field, SecretStr, field_validator
 from urllib.parse import urlsplit
-from .secrets import cipher
 from sqlalchemy import text
 from sqlalchemy.exc import IntegrityError
 
@@ -358,48 +357,3 @@ class Environment(Input):
         if value and len(value.get_secret_value()) > 8192:
             raise ValueError("Credential is too long.")
         return value
-
-
-def environment(project_id: UUID, data: Environment, principal):
-    with project_transaction(principal, "maintainer") as conn:
-        conn.execute(
-            text("SELECT pg_advisory_xact_lock(hashtextextended(:key,0))"),
-            {"key": str(project_id) + data.name},
-        )
-        current = (
-            conn.execute(
-                text(
-                    "SELECT * FROM project_environment WHERE name=:name ORDER BY revision DESC LIMIT 1"
-                ),
-                {"name": data.name},
-            )
-            .mappings()
-            .first()
-        )
-        revision = current["revision"] if current else 0
-        if data.revision != revision:
-            raise HTTPException(409, "Environment changed. Reload its latest settings.")
-        secret = current["secret"] if current else None
-        if data.credential is not None:
-            value = data.credential.get_secret_value()
-            secret = cipher().encrypt(value.encode()) if value else None
-        conn.execute(
-            text(
-                """INSERT INTO project_environment(project_id,name,revision,base_url,secret)
-            VALUES (:project,:name,:revision,:url,:secret)"""
-            ),
-            {
-                "project": project_id,
-                "name": data.name,
-                "revision": revision + 1,
-                "url": data.base_url,
-                "secret": secret,
-            },
-        )
-        audit(conn, principal, "environment.updated")
-    return {
-        "name": data.name,
-        "revision": revision + 1,
-        "base_url": data.base_url,
-        "credential_configured": secret is not None,
-    }

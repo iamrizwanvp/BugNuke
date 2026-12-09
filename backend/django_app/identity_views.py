@@ -13,10 +13,11 @@ from django.http import JsonResponse, HttpResponse
 from pydantic import ValidationError
 from backend.errors import HTTPException
 from backend import identity as service
+from backend.secrets import cipher
 
 
 @contextmanager
-def identity_read_transaction():
+def runtime_transaction():
     with transaction.atomic():
         with connection.cursor() as cursor:
             cursor.execute("SET LOCAL ROLE bugnuke_runtime")
@@ -24,12 +25,12 @@ def identity_read_transaction():
 
 
 @contextmanager
-def project_read_transaction(principal, *roles):
+def project_transaction(principal, *roles):
     project_id = principal["project_id"]
-    with identity_read_transaction():
+    with runtime_transaction():
         with connection.cursor() as cursor:
             # Django has no FOR SHARE option. Keep the shared membership lock
-            # until the scoped query has been evaluated.
+            # until the scoped operation has finished.
             cursor.execute(
                 "SELECT role FROM project_member WHERE project_id=%s AND user_id=%s FOR SHARE",
                 [project_id, principal["user_id"]],
@@ -49,7 +50,7 @@ def authenticate(request):
     token = request.COOKIES.get(service.COOKIE, "")
     if not token:
         raise HTTPException(401, "Sign in to BugNuke.")
-    with identity_read_transaction():
+    with runtime_transaction():
         session = (
             AppSession.objects.filter(
                 token_hash=service.digest(token), expires_at__gt=Now()
@@ -69,7 +70,7 @@ def authenticate(request):
 
 
 def project_access(project_id, user_id):
-    with identity_read_transaction():
+    with runtime_transaction():
         membership = (
             ProjectMember.objects.filter(project_id=project_id, user_id=user_id)
             .values(
@@ -173,7 +174,7 @@ def login(request, response, user, principal, data):
 
 @endpoint(["GET"])
 def session(request, response, user, principal, data):
-    with identity_read_transaction():
+    with runtime_transaction():
         projects = list(
             ProjectMember.objects.filter(user_id=user["user_id"])
             .order_by("project__organization__name", "project__name", "project_id")
@@ -216,7 +217,7 @@ def members(request, response, user, principal, data, project_id):
 def audit(request, response, user, principal, data, project_id):
     roles = ("maintainer", "reviewer")
     service.require_role(principal, *roles)
-    with project_read_transaction(principal, *roles) as scoped_project:
+    with project_transaction(principal, *roles) as scoped_project:
         return list(
             AuditEvent.objects.filter(project_id=scoped_project)
             .order_by("-id")
@@ -227,7 +228,7 @@ def audit(request, response, user, principal, data, project_id):
 @endpoint(["GET", "PUT"], project=True)
 def environments(request, response, user, principal, data, project_id):
     if request.method == "GET":
-        with project_read_transaction(principal) as scoped_project:
+        with project_transaction(principal) as scoped_project:
             return list(
                 ProjectEnvironment.objects.filter(project_id=scoped_project)
                 .order_by("name", "-revision")
@@ -249,4 +250,40 @@ def environments(request, response, user, principal, data, project_id):
                 for e in error.errors()
             ],
         ) from None
-    return service.environment(project_id, parsed, principal)
+    with project_transaction(principal, "maintainer") as scoped_project:
+        with connection.cursor() as cursor:
+            cursor.execute(
+                "SELECT pg_advisory_xact_lock(hashtextextended(%s, 0))",
+                [str(scoped_project) + parsed.name],
+            )
+        current = (
+            ProjectEnvironment.objects.filter(project_id=scoped_project, name=parsed.name)
+            .order_by("-revision")
+            .values("revision", "secret")
+            .first()
+        )
+        revision = current["revision"] if current else 0
+        if parsed.revision != revision:
+            raise HTTPException(409, "Environment changed. Reload its latest settings.")
+        secret = current["secret"] if current else None
+        if parsed.credential is not None:
+            value = parsed.credential.get_secret_value()
+            secret = cipher().encrypt(value.encode()) if value else None
+        settings = ProjectEnvironment.objects.create(
+            project_id=scoped_project,
+            name=parsed.name,
+            revision=revision + 1,
+            base_url=parsed.base_url,
+            secret=secret,
+        )
+        AuditEvent.objects.create(
+            project_id=scoped_project,
+            user_id=principal["user_id"],
+            action="environment.updated",
+        )
+    return {
+        "name": settings.name,
+        "revision": settings.revision,
+        "base_url": settings.base_url,
+        "credential_configured": settings.secret is not None,
+    }

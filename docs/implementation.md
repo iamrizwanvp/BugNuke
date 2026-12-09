@@ -284,3 +284,9 @@ Django system checks, the legacy upgrade witness, and all 19 backend tests passe
 Environment settings list the latest revision for each environment and project audit history retains its role check and most recent 100 events. Both ORM queries hold the existing shared membership lock, set the PostgreSQL runtime role and project scope for the transaction, and filter by the active project. Environment reads select only a credential-presence flag.
 
 Django system checks, the legacy upgrade witness, and all 19 backend tests passed on disposable PostgreSQL 18. The identity regression checks audit access across roles and projects, and verifies that settings return the latest revision and credential-presence flag.
+
+### Django ORM environment settings writes
+
+Maintainers now save project environment revisions through Django ORM. The update holds the shared membership lock and the existing advisory lock for the project and environment, so concurrent edits to the same revision allow one writer. The revision and its audit event commit together under the restricted database role. Settings still encrypt new credentials, preserve them when omitted and clear them when explicitly requested.
+
+Django system checks, the legacy upgrade witness, and all 21 backend tests passed on disposable PostgreSQL 18. The added tests cover concurrent edits and rollback when audit insertion fails.

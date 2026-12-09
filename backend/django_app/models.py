@@ -1,5 +1,6 @@
 """ORM mappings for existing tables owned by Alembic."""
 
+from django.contrib.postgres.functions import TransactionNow
 from django.db import models
 
 
@@ -56,9 +57,10 @@ class AppSession(models.Model):
 
 class AuditEvent(models.Model):
     id = models.BigAutoField(primary_key=True)
-    project = models.ForeignKey(Project, on_delete=models.DO_NOTHING)
+    user = models.ForeignKey(AppUser, on_delete=models.DO_NOTHING, null=True)
+    project = models.ForeignKey(Project, on_delete=models.DO_NOTHING, null=True)
     action = models.TextField()
-    created_at = models.DateTimeField()
+    created_at = models.DateTimeField(db_default=TransactionNow())
 
     class Meta:
         managed = False

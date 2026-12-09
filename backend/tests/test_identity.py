@@ -1,9 +1,14 @@
 import os
 import unittest
+from concurrent.futures import ThreadPoolExecutor
+from threading import Barrier
+from unittest.mock import patch
 from uuid import uuid4
+from django.db import IntegrityError
 from sqlalchemy import text
 from starlette.testclient import TestClient
 from backend.django_app.asgi import application as app
+from backend.django_app.models import AuditEvent
 from backend.db import engine
 from backend.identity import COOKIE, digest, set_scope
 from support import account
@@ -13,6 +18,52 @@ from support import account
     os.environ.get("BUGNUKE_TEST_DB") == "1", "requires a disposable migrated database"
 )
 class IdentityTests(unittest.TestCase):
+    def test_concurrent_environment_edits_create_one_revision_and_audit_event(self):
+        owner, _, project = account()
+        prefix = "/api/v1/projects/" + project["id"]
+        barrier = Barrier(2)
+
+        def edit(label):
+            client = TestClient(app, base_url="http://localhost")
+            client.cookies.set(COOKIE, owner.cookies.get(COOKIE))
+            client.headers["x-csrf-token"] = owner.headers["x-csrf-token"]
+            barrier.wait(timeout=5)
+            return client.put(
+                prefix + "/environments",
+                json={"name": "Sandbox", "base_url": f"https://{label}.example.invalid"},
+            )
+
+        with ThreadPoolExecutor(2) as pool:
+            accepted, stale = sorted(
+                pool.map(edit, ("first", "second")),
+                key=lambda response: response.status_code,
+            )
+        self.assertEqual((accepted.status_code, stale.status_code), (200, 409))
+        self.assertEqual(
+            stale.json(), {"detail": "Environment changed. Reload its latest settings."}
+        )
+        self.assertEqual(accepted.json()["revision"], 1)
+        self.assertEqual(owner.get(prefix + "/environments").json(), [accepted.json()])
+        self.assertEqual(
+            sum(
+                record["action"] == "environment.updated"
+                for record in owner.get(prefix + "/audit").json()
+            ),
+            1,
+        )
+
+    def test_environment_edit_rolls_back_if_audit_insert_fails(self):
+        owner, _, project = account()
+        url = "/api/v1/projects/" + project["id"] + "/environments"
+        data = {"name": "Sandbox", "base_url": "https://erp.example.invalid"}
+        with patch.object(AuditEvent.objects, "create", side_effect=IntegrityError):
+            failed = owner.put(url, json=data)
+        self.assertEqual(failed.status_code, 500)
+        self.assertEqual(owner.get(url).json(), [])
+        retried = owner.put(url, json=data)
+        self.assertEqual(retried.status_code, 200)
+        self.assertEqual(retried.json()["revision"], 1)
+
     def test_expired_session_cannot_read_or_rotate(self):
         client, _, _ = account()
         self.assertEqual(client.get("/api/v1/auth/session").status_code, 200)
@@ -209,6 +260,18 @@ class IdentityTests(unittest.TestCase):
         )
         self.assertEqual(unsafe.status_code, 422)
         self.assertNotIn(secret, unsafe.text)
+        cleared = client.put(
+            prefix + "/environments",
+            json={
+                "name": "Staging",
+                "base_url": "https://erp.example.invalid",
+                "revision": 2,
+                "credential": "",
+            },
+        )
+        self.assertEqual(cleared.status_code, 200)
+        self.assertFalse(cleared.json()["credential_configured"])
+        self.assertEqual(client.get(prefix + "/environments").json(), [cleared.json()])
         cookie = client.post("/api/v1/auth/rotate").headers["set-cookie"]
         self.assertIn("HttpOnly", cookie)
         self.assertIn("SameSite=strict", cookie)
