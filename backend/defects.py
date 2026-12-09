@@ -57,26 +57,6 @@ def lock(conn, project, id):
     )
 
 
-def defects(project_id: UUID, principal):
-    with project_transaction(principal) as conn:
-        rows = conn.execute(
-            text("""SELECT * FROM(SELECT DISTINCT ON(id) * FROM defect_revision
-             ORDER BY id,revision DESC) heads ORDER BY saved_at DESC,id""")
-        ).all()
-    return [view(row) for row in rows]
-
-
-def history(project_id: UUID, item_id: UUID, principal):
-    with project_transaction(principal) as conn:
-        rows = conn.execute(
-            text("SELECT * FROM defect_revision WHERE id=:id ORDER BY revision DESC"),
-            {"id": item_id},
-        ).all()
-        if not rows:
-            raise HTTPException(404, "Defect unavailable.")
-        return [view(row) for row in rows]
-
-
 def draft(
     project_id: UUID, item_id: UUID, data: Draft, principal
 ):

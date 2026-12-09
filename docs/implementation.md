@@ -362,3 +362,7 @@ Manual result recording and retest claims now use Django ORM. The result, linked
 ### Django ORM retest preview creation
 
 Retest previews now read and persist their manifests through Django ORM in the existing project-scoped transaction. Reproduction still selects the case revision used by the original run, while fix verification selects the latest approved case revision. The regression test verifies that the preview pins the current environment revision and that changing those settings invalidates the unclaimed preview. All 24 backend tests and the legacy upgrade witness passed.
+
+### Django ORM defect listing and history
+
+The defect list now reads the latest revision per defect through Django ORM. The history endpoint returns immutable revisions newest first. Both operations use the existing project membership and PostgreSQL scope checks. The retest regression test verifies the complete defect lifecycle in history and confirms that other projects cannot read it. All 24 backend tests and the legacy upgrade witness passed.

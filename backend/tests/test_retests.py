@@ -209,11 +209,26 @@ class RetestTests(unittest.TestCase):
             200,
         )
         runs = client.get(path + "/workspace").json()["runs"]
+        defects = client.get(path + "/defects")
+        self.assertEqual(defects.status_code, 200)
+        self.assertEqual(
+            [(entry["id"], entry["revision"], entry["state"]) for entry in defects.json()],
+            [(did, 4, "closed")],
+        )
+        history = client.get(path + "/defects/" + did + "/revisions")
+        self.assertEqual(history.status_code, 200)
+        self.assertEqual(
+            [(entry["revision"], entry["state"]) for entry in history.json()],
+            [(4, "closed"), (3, "verified"), (2, "open"), (1, "draft")],
+        )
         self.assertEqual(len(runs), 3)
         original = next(r for r in runs if r["id"] == "MAN-" + rid)
         self.assertFalse(original["checks"][1]["passed"])
         self.assertEqual(original["checks"][1]["expected"], "Pending")
-        other, _, _ = account()
+        other, _, other_project = account()
+        other_path = "/api/v1/projects/" + other_project["id"]
+        self.assertEqual(other.get(other_path + "/defects").json(), [])
+        self.assertEqual(other.get(other_path + "/defects/" + did + "/revisions").status_code, 404)
         self.assertEqual(
             other.get(path + "/evidence/" + eid + "/content").status_code, 404
         )

@@ -1,15 +1,15 @@
 """Django transport for project findings and saved evidence."""
 
-from django.db.models import Func, OuterRef, Subquery, TextField, Value
+from django.db.models import F, Func, OuterRef, Subquery, TextField, Value, Window
 from django.db.models.fields.json import KeyTextTransform
-from django.db.models.functions import Lower, StrIndex
+from django.db.models.functions import Lower, RowNumber, StrIndex
 from django.http import HttpResponse
 from django.urls import path
 from backend.errors import HTTPException
 from backend import defects, evidence, memory, retests
 from backend.identity import require_role
 from .identity_views import endpoint, project_transaction
-from .models import MemoryRevision
+from .models import DefectRevision, MemoryRevision
 from . import memory_writes, result_writes
 
 urlpatterns = []
@@ -71,6 +71,36 @@ def memory_history(project_id, item_id, principal):
         return rows
 
 
+def defect_list(project_id, principal):
+    with project_transaction(principal) as scoped_project:
+        heads = (
+            DefectRevision.objects.filter(project_id=scoped_project)
+            .annotate(
+                position=Window(
+                    expression=RowNumber(),
+                    partition_by=F("id"),
+                    order_by=F("revision").desc(),
+                )
+            )
+            .filter(position=1)
+            .order_by("-saved_at", "id")
+        )
+        return [defects.view(row) for row in heads]
+
+
+def defect_history(project_id, item_id, principal):
+    with project_transaction(principal) as scoped_project:
+        history = [
+            defects.view(row)
+            for row in DefectRevision.objects.filter(
+                project_id=scoped_project, id=item_id
+            ).order_by("-revision")
+        ]
+        if not history:
+            raise HTTPException(404, "Defect unavailable.")
+        return history
+
+
 @endpoint(["PUT"], project=True, raw=True)
 def upload(request, response, user, principal, data, project_id, run_id, item_id):
     require_role(principal, "maintainer", "reviewer", "author")
@@ -104,8 +134,8 @@ urlpatterns.extend(
 route("memory/<uuid:item_id>/revisions", "GET", memory_history)
 route("memory/<uuid:item_id>", "PUT", memory_writes.propose, memory.Proposal)
 route("memory/<uuid:item_id>/review", "POST", memory_writes.review, memory.Decision)
-route("defects", "GET", defects.defects)
-route("defects/<uuid:item_id>/revisions", "GET", defects.history)
+route("defects", "GET", defect_list)
+route("defects/<uuid:item_id>/revisions", "GET", defect_history)
 route("defects/<uuid:item_id>", "PUT", defects.draft, defects.Draft)
 route("defects/<uuid:item_id>/review", "POST", defects.review, defects.Review)
 route("runs/<uuid:run_id>/retest-preview", "POST", result_writes.preview, retests.Retest)
