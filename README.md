@@ -50,3 +50,13 @@ Follow [the implementation checklist](docs/implementation.md) and [architecture 
 Install backend test dependencies with `python -m pip install -r backend/requirements-dev.txt`. Use `BUGNUKE_TEST_DB=1 python -m unittest discover -s backend/tests -v` only against a disposable migrated test database.
 
 The process probe is `/api/v1/health/live`. Readiness at `/api/v1/health/ready` requires the current migration and built frontend, returning 503 when either is missing or the database is unavailable.
+
+## Persistent artifact volume
+
+Compose mounts private artifact storage at `/var/lib/bugnuke` and keeps PostgreSQL in its own named volume. The application runs as UID 10001. Readiness checks a real write and fsync and the available space, returning `unavailable` or `low_space` when required. Set `BUGNUKE_DATA_DIR` for a native installation. `BUGNUKE_MIN_FREE_BYTES` defaults to 64 MiB as a development threshold and can be adjusted for the deployment.
+
+Keep the volume when recreating containers. `docker compose down --volumes` deletes both volumes and their retained data. The container verification job uses that command only after its disposable persistence fixture completes.
+
+Run `BUGNUKE_COMPOSE_TEST=1 python scripts/verify_compose.py` against an isolated, disposable Compose project after `docker compose up --build -d --wait`. It creates a case/result and private file, recreates both services, compares retained content, stops the database to verify readiness failure, and checks recovery.
+
+Redis and Celery will be connected when durable background dispatch lands in Phase 4A. This local manual workspace currently requires PostgreSQL and the artifact volume.

@@ -42,3 +42,23 @@ jobs:
       - run: alembic -c backend/alembic.ini upgrade head
       - run: alembic -c backend/alembic.ini upgrade head
       - run: python -m unittest discover -s backend/tests -v
+  containers:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    env:
+      COMPOSE_PROJECT_NAME: bugnuke-ci
+      BUGNUKE_DB_PASSWORD: ci-local-fixture
+    steps:
+      - uses: actions/checkout@v4
+      - name: Validate Compose configuration
+        run: docker compose config --quiet
+      - name: Build and start the workspace
+        run: docker compose up --build -d --wait --wait-timeout 180
+      - name: Verify retained data and dependency recovery
+        run: BUGNUKE_COMPOSE_TEST=1 python scripts/verify_compose.py
+      - name: Show container logs
+        if: always()
+        run: docker compose logs --no-color --tail 100
+      - name: Remove disposable CI containers and volumes
+        if: always()
+        run: docker compose down --volumes

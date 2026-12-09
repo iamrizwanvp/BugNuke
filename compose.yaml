@@ -20,7 +20,11 @@ services:
       PGUSER: bugnuke
       PGDATABASE: bugnuke
       PGPASSWORD: ${BUGNUKE_DB_PASSWORD:?Set BUGNUKE_DB_PASSWORD in your shell}
+      BUGNUKE_DATA_DIR: /var/lib/bugnuke
+      BUGNUKE_MIN_FREE_BYTES: ${BUGNUKE_MIN_FREE_BYTES:-67108864}
       BUGNUKE_DATABASE_URL: postgresql+psycopg://db/bugnuke
+    volumes:
+      - workspace_artifacts:/var/lib/bugnuke
     healthcheck:
       test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8000/api/v1/health/ready', timeout=8)"]
       interval: 10s
@@ -32,3 +36,4 @@ services:
         condition: service_healthy
 volumes:
   workspace_db:
+  workspace_artifacts:

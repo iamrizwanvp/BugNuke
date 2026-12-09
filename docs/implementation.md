@@ -22,7 +22,17 @@ The backend already preserves case revisions and records observations against ap
 
 ## Phase 1B · Deployment foundation
 
-After 1A, verify Docker Compose on the named Linux deployment host. Confirm PostgreSQL and the data volume survive application recreation. Add the private artifact mount and Redis health/configuration with the background-work path that consumes it. Record storage and recovery targets. Docker verification remains pending until it has been executed.
+The current cycle verifies Compose on a disposable GitHub Linux runner. The production Linux server still needs its own qualification.
+
+- [x] Mount artifact storage separately from PostgreSQL.
+- [x] Run the application as a non-root user with a writable private mount.
+- [x] Detect an unwritable artifact directory and insufficient free space.
+- [x] Add a container verification job that persists a case, result and file, recreates containers and checks the retained bytes and revision.
+- [x] Check that a database outage fails readiness while liveness succeeds, then verify recovery.
+- [ ] Observe the container job succeeding on GitHub.
+- [ ] Record production storage sizing, backup destination, RPO/RTO and deployed-host results.
+
+Redis and Celery integration is assigned to Phase 4A alongside the background dispatch that uses them. The current manual-case path consumes PostgreSQL and filesystem storage. This changes the delivery order of those infrastructure components from the source foundation checklist.
 
 ## Remaining phases and dependencies
 

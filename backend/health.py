@@ -9,6 +9,7 @@ from fastapi.responses import JSONResponse
 from sqlalchemy.exc import SQLAlchemyError
 
 from .db import engine
+from .storage import storage_status
 
 router = APIRouter(prefix="/api/v1/health", tags=["health"])
 root = Path(__file__).resolve().parents[1]
@@ -30,10 +31,11 @@ def ready():
     except SQLAlchemyError:
         database = "unavailable"
     frontend = "ready" if (root / "frontend" / "out" / "index.html").is_file() else "build_required"
-    healthy = database == frontend == "ready"
+    storage = storage_status()
+    healthy = database == frontend == storage == "ready"
     return JSONResponse(
         {"status": "ready" if healthy else "unavailable",
-         "checks": {"database": database, "frontend": frontend}},
+         "checks": {"database": database, "frontend": frontend, "storage": storage}},
         status_code=200 if healthy else 503,
         headers={"Cache-Control": "no-store"},
     )
