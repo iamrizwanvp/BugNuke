@@ -143,6 +143,12 @@ Ten backend tests and the migration fixture passed. The catalogue test created m
 - [x] Backfill earlier manual results as observations and record each new observation atomically with its run.
 - [x] Verify that duplicate run completion creates one observation and a competing successor cannot replace a changed predecessor.
 - [x] Add the project memory review/search/history interface.
-- [ ] Observe the phase checks succeeding on GitHub.
+- [x] Observe the phase checks succeeding on GitHub.
 
 The local suite contains eleven backend tests. Memory works with AI disabled. Automated retrieval by the planner will use the reviewed sources when the AI workflow phases are implemented.
+
+### Phase 3B verification · 9 December 2026
+
+Commit 9f7ff6027c3a97e39e2273e9d3e06f15e752171b passed both jobs. [GitHub verification](https://github.com/iamrizwanvp/BugNuke/actions/runs/48231558172)
+
+Eleven backend tests and the upgrade fixture passed. Tests exercised confirmation, duplicate review, atomic supersession, a competing predecessor conflict, rejection, historical revision retrieval, default confirmed-only search, observation deduplication and cross-project denial. Existing run observations were retained during migration. The frontend built and type-checked successfully.
