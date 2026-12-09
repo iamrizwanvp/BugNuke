@@ -378,3 +378,7 @@ Evidence metadata writes, listings, and download lookups now use Django ORM unde
 ### Django ORM runner management
 
 Runner listings, pairing token issuance and revocation, and runner revocation now use Django ORM under project scope. The existing role checks, audit events, and credential redaction remain in effect. The enrollment regression confirms that retrying revocation preserves its original timestamp. All 24 backend tests and the legacy upgrade witness passed.
+
+### Django ORM runner pairing exchange and check-in
+
+The runner pairing exchange and check-in now use Django ORM. Enrollment still locks the pairing token and installation identity, and commits token consumption, runner creation, and the audit event together. Check-in locks the runner before validating its credential and writing last-seen data. Job operations share the same credential checks. All 24 backend tests and the legacy upgrade witness passed.

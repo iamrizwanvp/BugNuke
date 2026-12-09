@@ -24,11 +24,11 @@ def route(pattern, method, operation, model=None, *, runner=False, status=200):
 
 
 route("runners", "GET", runner_management.list_runners)
-route("runners/pair", "POST", runners.pair, runners.Pair, runner=True)
+route("runners/pair", "POST", runner_management.pair, runners.Pair, runner=True)
 route("runners/pairing-tokens", "POST", runner_management.pairing_token)
 route("runners/pairing-tokens/revoke", "POST", runner_management.revoke_pairing)
 route("runners/<uuid:runner_id>/revoke", "POST", runner_management.revoke)
-route("runners/<uuid:runner_id>/hello", "POST", runners.hello, runners.Hello, runner=True)
+route("runners/<uuid:runner_id>/hello", "POST", runner_management.hello, runners.Hello, runner=True)
 route("runners/<uuid:runner_id>/claims", "POST", leases.claim, leases.Claim, runner=True)
 route("runners/<uuid:runner_id>/jobs/<uuid:job_id>/renew", "POST", leases.renew, leases.Lease, runner=True)
 route("runners/<uuid:runner_id>/jobs/<uuid:job_id>/complete", "POST", leases.complete, leases.Complete, runner=True)
