@@ -189,25 +189,16 @@ def save(
         return view(row)
 
 
-def source(
-    project_id: UUID, item_id: UUID, revision: int, principal
-):
-    with project_transaction(principal) as conn:
-        asset = resolve(
-            conn,
-            Reference(id=item_id, revision=revision),
-            "automation",
-            missing_status=404,
-        )
+def retained_source(project_id, digest):
     try:
-        code = source_path(project_id, asset["digest"]).read_text()
+        code = source_path(project_id, digest).read_text()
     except OSError:
         raise HTTPException(
             503, "The retained automation source is unavailable."
         ) from None
-    if hashlib.sha256(code.encode()).hexdigest() != asset["digest"]:
+    if hashlib.sha256(code.encode()).hexdigest() != digest:
         raise HTTPException(503, "Automation source checksum failed.")
-    return {"code": code, "digest": asset["digest"]}
+    return {"code": code, "digest": digest}
 
 
 def case_references(conn, definition):

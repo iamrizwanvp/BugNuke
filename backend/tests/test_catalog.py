@@ -44,6 +44,10 @@ class CatalogTests(unittest.TestCase):
         source = client.get(prefix + "/catalog/" + asset["id"] + "/source?revision=1")
         self.assertEqual(source.status_code, 200)
         self.assertIn("Reviewed fixture", source.json()["code"])
+        self.assertEqual(
+            client.get(prefix + "/catalog/" + asset["id"] + "/source?revision=2").status_code,
+            404,
+        )
         case_id = str(uuid4())
         case = dict(
             title="Pinned test",

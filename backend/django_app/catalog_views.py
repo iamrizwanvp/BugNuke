@@ -60,7 +60,13 @@ def query_revision(request):
 
 @endpoint(["GET"], project=True)
 def source(request, response, user, principal, data, project_id, item_id):
-    return service.source(project_id, item_id, query_revision(request), principal)
+    revision = query_revision(request)
+    with project_transaction(principal) as scoped_project:
+        asset = resolve_revision(
+            scoped_project, service.Reference(id=item_id, revision=revision),
+            "automation", missing_status=404,
+        )
+    return service.retained_source(project_id, asset["digest"])
 
 
 @endpoint(["GET"], project=True)

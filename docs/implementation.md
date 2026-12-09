@@ -338,3 +338,7 @@ Case drafts and approvals now create immutable revisions with Django ORM. Catalo
 ### Django ORM suite previews
 
 Suite previews now resolve approved suite revisions, pinned case revisions, and referenced catalog entries through Django ORM under project scope. Case writes share the same pinned catalog lookup. All 24 backend tests and the legacy upgrade witness passed.
+
+### Django ORM automation source lookup
+
+Automation source retrieval resolves the requested catalog revision through Django ORM under project scope. The existing private file lookup and checksum verification still apply. The catalog test verifies retrieval of the pinned source and rejection of a missing revision. All 24 backend tests and the legacy upgrade witness passed.
