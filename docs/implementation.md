@@ -107,6 +107,12 @@ Phase 1B container verification is complete. The deployment host, capacity measu
 - [x] Test two organizations and three projects, role changes, CSRF, session rotation and logout.
 - [x] Encrypt environment credentials and verify responses, validation errors and audit omit the plaintext.
 - [x] Upgrade existing single-project cases and results without changing their approved expectations.
-- [ ] Observe authenticated container recreation and credential-key persistence checks on GitHub.
+- [x] Observe authenticated container recreation and credential-key persistence checks on GitHub.
 
 The local foundation and API suite now contains nine tests. The migration verification seeds the old schema and checks historical results after the first account claims them. The deployment still binds loopback. Named-server TLS, database-login privilege separation and backup/restore qualification remain pilot deployment work. The application currently drops to its unprivileged database role for each transaction. Account recovery and expiring invite links are later identity enhancements.
+
+### Phase 2 verification · 9 December 2026
+
+Commit 8719f3105e289462ced1e336f6b41bd67f6879eb passed the foundation and container jobs. [GitHub verification](https://github.com/iamrizwanvp/BugNuke/actions/runs/48229810282)
+
+The upgrade fixture retained a pre-authentication case and manual result in the first account’s project. Nine backend tests passed, covering organization/project boundaries, row security with pooled connections, role changes, session rotation/logout, CSRF and credential redaction. The container job retained an authenticated session, approved case result, artifact and encrypted credential after service recreation and verified database outage/recovery. Frontend build and TypeScript checks passed. The sign-in and settings UI compiled; a dedicated visual/browser walkthrough remains open.
