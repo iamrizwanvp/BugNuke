@@ -17,8 +17,8 @@ The backend already preserves case revisions and records observations against ap
 - [x] Retain the concurrent duplicate submission regression test.
 - [x] Define GitHub verification for frontend build/types, repeated migrations and backend tests.
 - [x] Run local verification and record results below.
-- [ ] Push the phase commit and verify its remote SHA.
-- [ ] Observe the GitHub Actions result.
+- [x] Push the phase commit and verify its remote SHA.
+- [x] Observe the GitHub Actions result.
 
 ## Phase 1B · Deployment foundation
 
@@ -70,6 +70,12 @@ Record the commands, observed result, commit and remaining verification for each
 
 Frontend production build and TypeScript checks passed. Five unittest cases passed, including HTTP case approval, historical expectations, conflicting submissions and health failure responses. A clean database returned migration_required before upgrade. Applying the migration twice succeeded. A downgrade to base followed by upgrade restored a ready, empty workspace.
 
-Verification used Python 3.12, Node 24 and temporary PostgreSQL 19 binaries. GitHub verification and Compose target PostgreSQL 18. Their results are pending. Docker is unavailable in this workspace, so container startup and data-volume recreation remain Phase 1B checks.
+Verification used Python 3.12, Node 24 and temporary PostgreSQL 19 binaries. GitHub verification and Compose target PostgreSQL 18. GitHub verification passed; container startup remains pending. Docker is unavailable in this workspace, so container startup and data-volume recreation remain Phase 1B checks.
 
 Commands run from the repository root were frontend npm run build and npm run typecheck, alembic upgrade head twice, BUGNUKE_TEST_DB=1 python -m unittest discover -s backend/tests -v, alembic downgrade base and alembic upgrade head. The disposable test database was stopped after verification.
+
+### Phase 1A GitHub verification
+
+Implementation commit 27a98b0488c1b4cf9902b5def577db731f8e6128 was pushed and its remote SHA verified. The Verify BugNuke workflow succeeded against PostgreSQL 18 on GitHub. [Verification run](https://github.com/iamrizwanvp/BugNuke/actions/runs/48227354972)
+
+Phase 1A is complete. Phase 1B deployment checks remain open. GitHub emitted a warning that the action major versions use the deprecated Node 20 action runtime and were executed under Node 24. The application build and tests passed. Review action upgrades in the next maintenance change.
