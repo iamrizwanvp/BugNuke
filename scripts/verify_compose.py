@@ -209,6 +209,25 @@ hello_cli = subprocess.run(
 )
 assert hello_cli.returncode == 0, "CLI initial handshake failed"
 runner_id = request(prefix + "/runners")[1][0]["id"]
+fixture_job_id = str(uuid4())
+status, fixture_job = request(
+    prefix + "/execution/jobs/" + fixture_job_id,
+    {
+        "case_id": case_id,
+        "revision": 2,
+        "runner_id": runner_id,
+        "environment": "Staging",
+        "build": "protocol-witness",
+        "adapter": "fixture_noop",
+    },
+)
+assert status == 202, fixture_job
+fixture_cli = subprocess.run(
+    [*runner_cli, "fixture-once"], text=True, capture_output=True, timeout=20
+)
+assert (
+    fixture_cli.returncode == 0 and "passed" in fixture_cli.stdout
+), "CLI fixture witness failed"
 
 
 fixture = "container-persistence-fixture.txt"
@@ -235,6 +254,11 @@ status, workspace = request(prefix + "/workspace")
 assert status == 200
 historical = next(r for r in workspace["runs"] if r["id"] == "MAN-" + run_id)
 assert historical == recorded
+retained_job = next(
+    j for j in request(prefix + "/execution/jobs")[1] if j["id"] == fixture_job_id
+)
+assert retained_job["state"] == "passed"
+
 assert len(workspace["runs"]) == 3
 for retained in linked_results:
     assert next(r for r in workspace["runs"] if r["id"] == retained["id"]) == retained

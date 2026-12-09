@@ -126,6 +126,7 @@ def main():
     pair.add_argument("--project", required=True, type=UUID)
     pair.add_argument("--name", default="Linux fixture runner")
     sub.add_parser("hello")
+    sub.add_parser("fixture-once")
     args = parser.parse_args()
     if platform.system() != "Linux":
         raise ValueError("This initial runner client supports Linux enrollment only.")
@@ -152,6 +153,13 @@ def main():
         )
         print(
             "Paired. Credential saved privately. Execution is not enabled in this milestone."
+        )
+    elif args.command == "fixture-once":
+        from .fixture import run_once
+
+        print(
+            "Synthetic fixture:",
+            run_once(args.state_dir, load_config(args.state_dir), call),
         )
     else:
         data = load_config(args.state_dir)
