@@ -1,7 +1,13 @@
+import type { Reference } from "./catalog";
 import { isEngine, type Engine } from "./workspace";
 
 export type CaseSpec = {
   revision?: number;
+  module_ref?: Reference;
+  workflow_ref?: Reference;
+  requirement_ref?: Reference;
+  dataset_ref?: Reference;
+  automation_ref?: Reference;
   id: string;
   title: string;
   engine: Engine;

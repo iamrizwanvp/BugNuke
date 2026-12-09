@@ -116,3 +116,15 @@ The local foundation and API suite now contains nine tests. The migration verifi
 Commit 8719f3105e289462ced1e336f6b41bd67f6879eb passed the foundation and container jobs. [GitHub verification](https://github.com/iamrizwanvp/BugNuke/actions/runs/48229810282)
 
 The upgrade fixture retained a pre-authentication case and manual result in the first account’s project. Nine backend tests passed, covering organization/project boundaries, row security with pooled connections, role changes, session rotation/logout, CSRF and credential redaction. The container job retained an authenticated session, approved case result, artifact and encrypted credential after service recreation and verified database outage/recovery. Frontend build and TypeScript checks passed. The sign-in and settings UI compiled; a dedicated visual/browser walkthrough remains open.
+
+## Phase 3A · Versioned test catalogue cycle
+
+- [x] Add immutable modules, workflows, requirements, datasets, suites and reviewed automation revisions.
+- [x] Link exact approved catalogue revisions to a business case and enforce engine compatibility.
+- [x] Retain source on the private artifact volume with a checksum.
+- [x] Expose case revision history and an approved suite preview with pinned inputs.
+- [x] Add the catalogue editor and linked requirement selection to the frontend.
+- [x] Verify that requirement edits preserve the old suite selection, and deny missing or cross-project references.
+- [ ] Observe the phase checks succeeding on GitHub.
+
+The source catalogue is intended for reviewed inputs. Execution, runner compatibility and upload lifecycle verification remain with Phase 4. Existing manually entered rule/source cases continue to load and run.

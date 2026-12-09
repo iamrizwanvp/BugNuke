@@ -54,6 +54,8 @@ import {
 } from "../lib/api";
 import { SignIn } from "./SignIn";
 import { EnvironmentSettings } from "./EnvironmentSettings";
+import { Catalog } from "./Catalog";
+import type { CatalogItem } from "../lib/catalog";
 const engineInfo = {
   "Web UI": { icon: Monitor, tool: "Playwright", shade: "blue" },
   "Mobile App": { icon: Smartphone, tool: "Appium", shade: "orchid" },
@@ -64,6 +66,7 @@ const sections = [
   { name: "Overview", icon: LayoutGrid },
   { name: "Test runs", icon: Activity },
   { name: "Test library", icon: Layers3 },
+  { name: "Project catalog", icon: Box },
   { name: "Defects", icon: Bug },
   { name: "Reports", icon: FileText },
 ] as const;
@@ -325,6 +328,7 @@ export function Workspace() {
     [menu, setMenu] = useState(false),
     [module, setModule] = useState<Engine | "All">("All"),
     [search, setSearch] = useState(""),
+    [catalog, setCatalog] = useState<CatalogItem[]>([]),
     [businessCases, setBusinessCases] = useState<CaseSpec[]>([]),
     [session, setSession] = useState<Session | null>(null),
     [projectId, setProjectId] = useState(""),
@@ -348,9 +352,13 @@ export function Workspace() {
           if (!chosen) throw new Error("No project membership available.");
           selectProject(chosen);
           const data = await loadWorkspace();
+          const entries = await request<CatalogItem[]>(
+            "/projects/" + chosen + "/catalog",
+          );
           if (active) {
             setSession(current);
             setProjectId(chosen);
+            setCatalog(entries);
             setBusinessCases(data.cases);
             setManual(data.runs);
             setMode("live");
@@ -409,8 +417,12 @@ export function Workspace() {
     selectProject(id);
     try {
       const data = await loadWorkspace();
+      const entries = await request<CatalogItem[]>(
+        "/projects/" + id + "/catalog",
+      );
       setSession(current);
       setProjectId(id);
+      setCatalog(entries);
       setBusinessCases(data.cases);
       setManual(data.runs);
       setMode("live");
@@ -919,6 +931,25 @@ export function Workspace() {
               </button>
             </section>
           )}
+          {section === "Project catalog" &&
+            (selected ? (
+              <Catalog
+                project={selected}
+                items={catalog}
+                cases={businessCases}
+                reload={async () =>
+                  setCatalog(
+                    await request<CatalogItem[]>(
+                      "/projects/" + selected.id + "/catalog",
+                    ),
+                  )
+                }
+              />
+            ) : (
+              <section className="panel">
+                <p>Project catalog is available in the server workspace.</p>
+              </section>
+            ))}
           {section === "Settings" && (
             <section className="panel full">
               <h2>Workspace preferences</h2>
@@ -1087,6 +1118,7 @@ export function Workspace() {
           <fieldset className="editor-fields" disabled={saving}>
             {sheet.type === "author" && (
               <CaseAuthor
+                catalog={catalog}
                 allowApproval={canApprove}
                 readOnly={!canWrite}
                 existing={sheet.existing}

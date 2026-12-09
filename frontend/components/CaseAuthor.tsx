@@ -1,6 +1,8 @@
 "use client";
 import { useState } from "react";
 import { engines, type Engine } from "../lib/workspace";
+import { ReferenceSelect } from "./Catalog";
+import type { CatalogItem } from "../lib/catalog";
 import { examples, type CaseSpec } from "../lib/business-cases";
 
 export function CaseAuthor({
@@ -9,8 +11,10 @@ export function CaseAuthor({
   save,
   allowApproval = true,
   readOnly = false,
+  catalog = [],
 }: {
   existing?: CaseSpec;
+  catalog?: CatalogItem[];
   allowApproval?: boolean;
   readOnly?: boolean;
   engine: Engine;
@@ -99,6 +103,50 @@ export function CaseAuthor({
             ))}
           </select>
         </label>
+        {catalog.length > 0 && (
+          <div>
+            {(
+              [
+                "module",
+                "workflow",
+                "requirement",
+                "dataset",
+                "automation",
+              ] as const
+            ).map((kind) => (
+              <ReferenceSelect
+                key={kind}
+                label={"Linked " + kind}
+                kind={kind}
+                value={draft[(kind + "_ref") as "module_ref"]}
+                items={catalog}
+                change={(ref) => {
+                  setDraft((d) => {
+                    const requirement =
+                      kind === "requirement"
+                        ? catalog.find(
+                            (item) =>
+                              item.id === ref?.id &&
+                              item.revision === ref.revision,
+                          )
+                        : undefined;
+                    return {
+                      ...d,
+                      [kind + "_ref"]: ref,
+                      ...(requirement
+                        ? {
+                            rule: requirement.content,
+                            source: requirement.source,
+                          }
+                        : {}),
+                    };
+                  });
+                  setReviewed(false);
+                }}
+              />
+            ))}
+          </div>
+        )}
         {fields.map(([key, label]) => (
           <label key={key}>
             {label}

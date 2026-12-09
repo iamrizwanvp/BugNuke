@@ -13,6 +13,7 @@ from pydantic import BaseModel, ConfigDict, Field, StringConstraints, model_vali
 from sqlalchemy import text
 from starlette.middleware.trustedhost import TrustedHostMiddleware
 
+from .catalog import router as catalog_router, Reference, case_references
 from .db import engine
 from .health import router as health_router
 from .identity import (
@@ -65,6 +66,11 @@ class Payload(BaseModel):
 
 
 class Case(Payload):
+    module_ref: Reference | None = None
+    workflow_ref: Reference | None = None
+    requirement_ref: Reference | None = None
+    dataset_ref: Reference | None = None
+    automation_ref: Reference | None = None
     title: Required
     engine: Literal["Web UI", "Mobile App", "API", "Performance"]
     actor: Short
@@ -156,6 +162,20 @@ def lock(conn, key):
     )
 
 
+@app.get("/api/v1/projects/{project_id}/cases/{case_id}/revisions")
+def case_history(project_id: UUID, case_id: UUID, principal=Depends(project_access)):
+    with project_transaction(principal) as conn:
+        rows = conn.execute(
+            text(
+                "SELECT * FROM case_revision WHERE case_id=:id ORDER BY revision DESC"
+            ),
+            {"id": case_id},
+        ).all()
+        if not rows:
+            raise HTTPException(404, "Case unavailable.")
+        return [case_view(row) for row in rows]
+
+
 @app.put("/api/v1/projects/{project_id}/cases/{case_id}")
 def save_case(
     project_id: UUID, case_id: UUID, case: Case, principal=Depends(project_access)
@@ -163,13 +183,14 @@ def save_case(
     require_role(principal, "maintainer", "reviewer", "author")
     if case.approved:
         require_role(principal, "maintainer", "reviewer")
-    definition = case.model_dump(exclude={"revision"})
+    definition = case.model_dump(mode="json", exclude={"revision"}, exclude_none=True)
     roles = (
         ("maintainer", "reviewer")
         if case.approved
         else ("maintainer", "reviewer", "author")
     )
     with project_transaction(principal, *roles) as conn:
+        case_references(conn, definition)
         lock(conn, "case:" + str(project_id) + str(case_id))
         head = conn.execute(
             text(
@@ -260,6 +281,7 @@ def index():
 
 app.include_router(health_router)
 app.include_router(identity_router)
+app.include_router(catalog_router)
 
 
 app.mount("/", StaticFiles(directory=site, check_dir=False), name="frontend")

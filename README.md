@@ -72,3 +72,11 @@ Passwords use salted scrypt. Sessions use eight-hour HttpOnly SameSite cookies, 
 Environment credentials are encrypted at rest. The encryption key lives at `BUGNUKE_DATA_DIR/.credential-key`, with mode 0600. Back up the private data volume together with PostgreSQL. Retain the key to restore access to encrypted credentials. The settings API returns credential-presence metadata, and omitting a new credential retains the prior value. Select “Remove the saved credential” to clear it.
 
 The identity migration preserves the original local records in the first account’s project. It changes the schema to support multiple projects. Restoring the single-project release requires its pre-upgrade database backup.
+
+## Versioned project catalog
+
+Use **Project catalog** to create and approve modules, workflows, requirements, synthetic datasets, suites and automation source revisions. Authors can save drafts. A reviewer or maintainer approves a revision. Workflows reference a module; requirements reference a workflow and include a rule and source. Dataset rows use JSON objects with string values so quantities and money can retain their written precision.
+
+In **Test library → Create case**, link the approved catalog revisions. Selecting a requirement copies its rule and source into the draft for review. An automation binding must match the case engine. Approved suites pin approved case revisions; their preview shows the frozen selection. Changing a catalog head preserves its older revisions and existing bindings.
+
+Automation source is retained on the private artifact volume by digest. It is reviewed and stored here. Engine execution is delivered by the runner phases. The API returns the source through project authorization and checks its digest before display.

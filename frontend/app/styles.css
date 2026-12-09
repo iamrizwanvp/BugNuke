@@ -1124,3 +1124,8 @@ button:disabled {
 .project select{max-width:240px;background:transparent;border:0;font-size:13px;}
 .workspace-access{display:grid;gap:15px;}
 @media(max-width:690px){.project:has(select){display:block;position:absolute;top:80px;left:22px;z-index:3;}.project:has(select) svg{display:none;}.project select{max-width:280px;}.app:has(.project select) .shell{margin-top:56px;}}
+.catalog-editor label{display:grid;gap:5px;margin:14px 0;font-size:14px;}
+.catalog-editor textarea{font:inherit;width:100%;padding:10px 12px;border:1px solid #cdc4d8;border-radius:10px;background:#fff;resize:vertical;}
+.catalog-editor .review-confirm{display:flex;}
+.catalog-item{text-align:left;flex:1;min-width:0;overflow-wrap:anywhere;}
+.manifest{overflow:auto;max-height:450px;white-space:pre-wrap;overflow-wrap:anywhere;padding:16px;background:#fffa;border-radius:14px;font-size:13px;}
