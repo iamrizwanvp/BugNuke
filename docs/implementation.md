@@ -125,6 +125,12 @@ The upgrade fixture retained a pre-authentication case and manual result in the 
 - [x] Expose case revision history and an approved suite preview with pinned inputs.
 - [x] Add the catalogue editor and linked requirement selection to the frontend.
 - [x] Verify that requirement edits preserve the old suite selection, and deny missing or cross-project references.
-- [ ] Observe the phase checks succeeding on GitHub.
+- [x] Observe the phase checks succeeding on GitHub.
 
 The source catalogue is intended for reviewed inputs. Execution, runner compatibility and upload lifecycle verification remain with Phase 4. Existing manually entered rule/source cases continue to load and run.
+
+### Phase 3A verification · 9 December 2026
+
+Commit 20649c2ecfa35cde4dc6f97bcdb7ba1b00222fcb passed both jobs. [GitHub verification](https://github.com/iamrizwanvp/BugNuke/actions/runs/48230742729)
+
+Ten backend tests and the migration fixture passed. The catalogue test created module/workflow/requirement/data/asset revisions, pinned an approved case in a suite, edited the requirement head and retrieved the old requirement through the unchanged preview. Wrong-engine and cross-project links were rejected. The frontend production build and type checks passed.
