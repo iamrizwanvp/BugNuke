@@ -94,3 +94,16 @@ Cases can contain ordered actor/action/expected steps. Recording a run requires 
 From a failed result, create a defect draft and review it in **Defects**. Preview **Reproduce original** to use the old case revision, or **Verify fix** to use the current approved case. Both previews pin the build, environment revision and optional defect. Start within ten minutes; an already started manual session can finish later. Changes before starting require a new preview. A passing fix result can support reviewer verification; closure is a separate reviewer action. Original failures, retest lineage and all defect revisions remain available.
 
 This phase records testing performed manually in the ERP. Automated execution, automatic video recording, resumable runner uploads and evidence retention policies belong to the runner and reporting phases.
+
+## Linux runner enrollment
+
+In **Settings → Linux runner enrollment**, a maintainer issues a five-minute single-use token. From this checkout on a Linux machine with Python 3.12, run:
+
+```sh
+python -m runner pair --server https://your-bugnuke-server --project PROJECT_UUID
+python -m runner hello
+```
+
+Enter the token at the hidden prompt. The client saves its private identity in `~/.local/state/bugnuke-runner/identity.json` with mode 0600, inside a 0700 directory. Use `python -m runner --state-dir /private/path pair ...` for a separate installation. Retain that identity to reconnect without pairing again. Never commit it or copy it into a shared checkout. The runner needs outbound HTTPS; local development allows HTTP on loopback. Redirects are rejected. The current Compose server remains loopback-only; remote TLS and host qualification are deployment work.
+
+Refresh the runner list to inspect its last contact. Maintainers can revoke a runner or all unused pairing tokens. Runner credentials expire after ninety days. This milestone supports enrollment and reconnect only. Dispatch, durable leases and execution follow in the next runner loops; Playwright, Android and other engines are not enabled by enrollment.

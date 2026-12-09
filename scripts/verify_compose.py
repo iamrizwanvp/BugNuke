@@ -5,6 +5,8 @@ import base64
 import json
 import os
 import subprocess
+import sys
+import tempfile
 import time
 from urllib.request import Request, urlopen, build_opener, HTTPCookieProcessor
 from http.cookiejar import CookieJar
@@ -183,6 +185,32 @@ status, defect = request(
 assert status == 200, defect
 
 
+# Exercise the shipped CLI over HTTP, then reconnect after service recreation.
+status, pairing = request(prefix + "/runners/pairing-tokens", {}, "POST")
+assert status == 200
+runner_state = tempfile.TemporaryDirectory(prefix="bugnuke-ci-runner-")
+runner_cli = [
+    sys.executable,
+    "-m",
+    "runner",
+    "--state-dir",
+    runner_state.name + "/state",
+]
+paired_cli = subprocess.run(
+    [*runner_cli, "pair", "--server", base, "--project", project],
+    input=pairing["token"] + "\n",
+    text=True,
+    capture_output=True,
+    timeout=20,
+)
+assert paired_cli.returncode == 0, "CLI enrollment failed"
+hello_cli = subprocess.run(
+    [*runner_cli, "hello"], text=True, capture_output=True, timeout=20
+)
+assert hello_cli.returncode == 0, "CLI initial handshake failed"
+runner_id = request(prefix + "/runners")[1][0]["id"]
+
+
 fixture = "container-persistence-fixture.txt"
 content = b"BugNuke artifact persistence fixture"
 digest = hashlib.sha256(content).hexdigest()
@@ -229,6 +257,17 @@ actual = command(
     + ").read_bytes()).hexdigest())",
 )
 assert actual == digest
+hello_cli = subprocess.run(
+    [*runner_cli, "hello"], text=True, capture_output=True, timeout=20
+)
+assert hello_cli.returncode == 0, "CLI did not reconnect after recreation"
+assert request(prefix + "/runners/" + runner_id + "/revoke", {}, "POST")[0] == 200
+hello_cli = subprocess.run(
+    [*runner_cli, "hello"], text=True, capture_output=True, timeout=20
+)
+assert hello_cli.returncode != 0 and "HTTP 401" in hello_cli.stderr
+runner_state.cleanup()
+
 # The encryption key and ciphertext must also survive container replacement.
 credential_digest = command(
     "exec",

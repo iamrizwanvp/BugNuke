@@ -163,7 +163,29 @@ Eleven backend tests and the upgrade fixture passed. Tests exercised confirmatio
 - [x] Allow an already started manual retest to finish after the preview window.
 - [x] Require a linked passing fix result before verification and a separate reviewer action for closure.
 - [x] Verify duplicate completion, three distinct historical runs and cross-project evidence denial locally.
-- [ ] Observe container recreation retaining all three runs, defect history and uploaded evidence on GitHub.
+- [x] Observe container recreation retaining all three runs, defect history and uploaded evidence on GitHub.
 - [ ] Walk through the authored case and actual ERP manually in a named pilot environment.
 
 Twelve backend tests and the legacy upgrade fixture passed locally. Frontend production build and type checks passed. The container fixture now exercises linked retests and evidence persistence. The editor/result/defect interfaces are implemented; a dedicated visual walkthrough remains pending. This phase supports human-recorded outcomes and attachments. Automatic recording, runner evidence sessions and retention remain later phases.
+
+### Phase 3C verification · 9 December 2026
+
+Commit f7d90aa8f3c7775a8cc4d6ac660e3b9b364e6a7a passed both jobs. [GitHub verification](https://github.com/iamrizwanvp/BugNuke/actions/runs/48233377827)
+
+Twelve backend tests, the legacy upgrade fixture, frontend build and TypeScript checks passed. The actual Compose fixture retained a failure, original-revision reproduction, current-revision passing fix, reviewed defect history and uploaded screenshot through container recreation. The original failure stayed unchanged. A named ERP pilot and dedicated visual walkthrough remain open; no live ERP test has been claimed.
+
+## Phase 4A delivery loops
+
+The runner phase is divided into independently testable loops. 4A remains open until all three pass:
+
+| Loop | Observable acceptance |
+|---|---|
+| 4A.1 · Enrollment | Maintainer issues an expiring single-use project token. The Linux CLI pairs once, saves a private identity, reconnects after server recreation and is denied after revocation. Wrong project, protocol, role and reused/expired code are rejected. |
+| 4A.2 · Dispatch and fencing | Durable PostgreSQL job/attempt manifests, outbox, Redis/Celery wakeups, runner claim/renew/events/completion and synthetic no-op execution. Duplicate/out-of-order messages, cancellation, timeout and revocation have one accepted terminal decision. |
+| 4A.3 · Failure recovery | Kill the CLI during a lease, restart control-plane processes and clear disposable Redis. Fence stale attempts, recover replay-safe fixture work and retain uncertain writes without automatic replay. |
+
+### Phase 4A.1 local verification
+
+Fourteen backend tests and the legacy migration fixture passed. The frontend production build and type checks passed. Enrollment UI is in Settings. The standard-library Linux client uses outbound HTTP(S), rejects remote plaintext and redirects, stores its identity under a 0700 directory in a 0600 file, and does not print credentials. Pairing codes expire after five minutes and runner credentials after ninety days. Metadata and audit omit token hashes and credentials. Revocation is serialized against authenticated runner operations. Tests cover role/scope denial, single-use codes, duplicate installation identity, protocol/capability rejection, reconnect, expiry, file permissions and revocation.
+
+The Compose witness now runs the real CLI, recreates services, reconnects from the retained local identity and checks denial after revocation. GitHub verification is pending. Enrollment does not dispatch tests or grant access to ERP secrets. Credential rotation and Linux service packaging remain follow-ups; revoke an installation and enroll a fresh identity when replacing it.

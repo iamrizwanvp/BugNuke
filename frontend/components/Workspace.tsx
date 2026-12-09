@@ -53,6 +53,7 @@ import {
   type Session,
 } from "../lib/api";
 import { SignIn } from "./SignIn";
+import { RunnerSettings } from "./RunnerSettings";
 import { EnvironmentSettings } from "./EnvironmentSettings";
 import { Catalog } from "./Catalog";
 import type { CatalogItem } from "../lib/catalog";
@@ -1068,6 +1069,13 @@ export function Workspace() {
                   key={selected.id + env}
                   project={selected.id}
                   environment={env}
+                  editable={selected.role === "maintainer"}
+                />
+              )}
+              {selected && (
+                <RunnerSettings
+                  key={selected.id}
+                  project={selected.id}
                   editable={selected.role === "maintainer"}
                 />
               )}
