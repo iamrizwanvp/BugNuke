@@ -163,6 +163,12 @@ class IdentityTests(unittest.TestCase):
             200,
         )
         owner.put(member_url, json={"email": other_email, "role": "reviewer"})
+        rejected_project = other.post(
+            "/api/v1/organizations/" + first["organization_id"] + "/projects",
+            json={"name": "Unauthorized project"},
+        )
+        self.assertEqual(rejected_project.status_code, 404)
+        self.assertEqual(rejected_project.json(), {"detail": "Organization unavailable."})
         audit = other.get(prefix + "/audit")
         self.assertEqual(audit.status_code, 200)
         self.assertEqual(audit.json()[0]["action"], "membership.changed")

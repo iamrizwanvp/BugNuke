@@ -4,11 +4,19 @@ from contextlib import contextmanager
 from functools import wraps
 import hmac
 from types import SimpleNamespace
+from uuid import uuid4
 from django.db import connection, transaction
 from django.db.models import F
 from django.db.models.functions import Now
 from django.db.models.lookups import IsNull
-from .models import AppSession, AuditEvent, ProjectEnvironment, ProjectMember
+from .models import (
+    AppSession,
+    AuditEvent,
+    OrganizationMember,
+    Project,
+    ProjectEnvironment,
+    ProjectMember,
+)
 from django.http import JsonResponse, HttpResponse
 from pydantic import ValidationError
 from backend.errors import HTTPException
@@ -215,7 +223,26 @@ def logout(request, response, user, principal, data):
 
 @endpoint(["POST"], service.Named)
 def create_project(request, response, user, principal, data, organization_id):
-    return service.create_project(organization_id, data, user)
+    user_id = user["user_id"]
+    with runtime_transaction():
+        if not OrganizationMember.objects.filter(
+            organization_id=organization_id, user_id=user_id
+        ).exists():
+            raise HTTPException(404, "Organization unavailable.")
+        project = Project.objects.create(
+            id=uuid4(), organization_id=organization_id, name=data.name
+        )
+        ProjectMember.objects.create(
+            project_id=project.id, user_id=user_id, role="maintainer"
+        )
+        with connection.cursor() as cursor:
+            cursor.execute(
+                "SELECT set_config('bugnuke.project', %s, true)", [str(project.id)]
+            )
+        AuditEvent.objects.create(
+            project_id=project.id, user_id=user_id, action="project.created"
+        )
+    return {"id": project.id}
 
 
 @endpoint(["PUT"], service.Membership, project=True)

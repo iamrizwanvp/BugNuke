@@ -264,31 +264,6 @@ def login(data: Credentials, request, response):
         }
 
 
-def create_project(organization_id: UUID, data: Named, user):
-    pid = uuid4()
-    with engine.begin() as conn:
-        # org_member tracks owners, project_member holds delegated project access.
-        owner = conn.execute(
-            text(
-                "SELECT 1 FROM org_member WHERE organization_id=:org AND user_id=:user"
-            ),
-            {"org": organization_id, "user": user["user_id"]},
-        ).first()
-        if not owner:
-            raise HTTPException(404, "Organization unavailable.")
-        conn.execute(
-            text("INSERT INTO project VALUES (:id,:org,:name)"),
-            {"id": pid, "org": organization_id, "name": data.name},
-        )
-        conn.execute(
-            text("INSERT INTO project_member VALUES (:project,:user,'maintainer')"),
-            {"project": pid, "user": user["user_id"]},
-        )
-        set_scope(conn, pid)
-        audit(conn, {"project_id": pid, "user_id": user["user_id"]}, "project.created")
-    return {"id": pid}
-
-
 def membership(project_id: UUID, data: Membership, principal):
     require_role(principal, "maintainer")
     with project_transaction(principal, "maintainer") as conn:

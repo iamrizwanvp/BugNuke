@@ -296,3 +296,9 @@ Django system checks, the legacy upgrade witness, and all 21 backend tests passe
 Django ORM now replaces a rotating session and revokes a signing-out session under the restricted PostgreSQL role. Rotation deletes the old session and inserts its replacement in one transaction, then sets the replacement cookie. Registration and sign-in share the same session fields and cookie settings.
 
 Django system checks, the legacy upgrade witness, and all 22 backend tests passed on disposable PostgreSQL 18. A concurrent rotation test verifies that one request receives a valid replacement and that the original cookie is rejected.
+
+### Django ORM project creation
+
+Organization owners now create projects through Django ORM. The project, initial maintainer membership, and audit event commit together under the restricted PostgreSQL role. The organization check uses organization membership, which prevents a delegated project reviewer from creating sibling projects.
+
+Django system checks, the legacy upgrade witness, and all 22 backend tests passed on disposable PostgreSQL 18.

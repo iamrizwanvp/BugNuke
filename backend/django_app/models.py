@@ -44,6 +44,16 @@ class AppUser(models.Model):
         db_table = "app_user"
 
 
+class OrganizationMember(models.Model):
+    pk = models.CompositePrimaryKey("organization_id", "user_id")
+    organization = models.ForeignKey(Organization, on_delete=models.DO_NOTHING)
+    user = models.ForeignKey(AppUser, on_delete=models.DO_NOTHING)
+
+    class Meta:
+        managed = False
+        db_table = "org_member"
+
+
 class AppSession(models.Model):
     token_hash = models.TextField(primary_key=True)
     user = models.ForeignKey(AppUser, on_delete=models.DO_NOTHING)
