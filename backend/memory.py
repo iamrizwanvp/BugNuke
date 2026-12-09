@@ -8,8 +8,8 @@ from .errors import HTTPException
 from pydantic import Field, model_validator
 from sqlalchemy import text
 
-from .catalog import Reference, resolve
-from .identity import Input, project_transaction, audit
+from .catalog import Reference
+from .identity import Input
 
 namespace = UUID("a77d17a3-46c2-4f2d-b7cb-e7ccb48c5abb")
 
@@ -46,22 +46,6 @@ def view(row):
     return {**row.definition, "id": str(row.id), "revision": row.revision}
 
 
-def head(conn, id):
-    return conn.execute(
-        text(
-            "SELECT * FROM memory_revision WHERE id=:id ORDER BY revision DESC LIMIT 1"
-        ),
-        {"id": id},
-    ).first()
-
-
-def lock(conn, project, id):
-    conn.execute(
-        text("SELECT pg_advisory_xact_lock(hashtextextended(:key,0))"),
-        {"key": "memory:" + str(project) + str(id)},
-    )
-
-
 def insert(conn, project, id, revision, payload):
     return conn.execute(
         text("""INSERT INTO memory_revision(project_id,id,revision,definition)
@@ -73,25 +57,6 @@ def insert(conn, project, id, revision, payload):
             "data": json.dumps(payload),
         },
     ).one()
-
-
-def validate_source(conn, source):
-    if source.kind == "requirement":
-        resolve(conn, source, "requirement", True)
-    elif source.kind == "case":
-        exists = conn.execute(
-            text("SELECT 1 FROM case_revision WHERE case_id=:id AND revision=:rev"),
-            {"id": source.id, "rev": source.revision},
-        ).first()
-        if not exists:
-            raise HTTPException(422, "Case source revision unavailable.")
-    else:
-        exists = conn.execute(
-            text("SELECT 1 FROM manual_result WHERE id=:id AND revision=:rev"),
-            {"id": source.id, "rev": source.revision},
-        ).first()
-        if not exists:
-            raise HTTPException(422, "Run source unavailable.")
 
 
 def record_observation(conn, project, run):
@@ -121,97 +86,3 @@ def record_observation(conn, project, run):
     }
     id = uuid5(namespace, str(project) + ":" + run["id"][4:])
     insert(conn, project, id, 1, definition)
-
-
-def propose(
-    project_id: UUID, item_id: UUID, data: Proposal, principal
-):
-    with project_transaction(principal, "maintainer", "reviewer", "author") as conn:
-        lock(conn, project_id, item_id)
-        current = head(conn, item_id)
-        definition = data.model_dump(
-            mode="json", exclude={"revision"}, exclude_none=True
-        )
-        definition["state"] = "proposed"
-        if (
-            current
-            and current.definition == definition
-            and data.revision in (current.revision, current.revision - 1)
-        ):
-            return view(current)
-        if (current.revision if current else 0) != data.revision:
-            raise HTTPException(409, "Memory changed. Reload its latest revision.")
-        if current and current.definition["state"] != "proposed":
-            raise HTTPException(
-                409, "Create a successor proposal for a reviewed entry."
-            )
-        validate_source(conn, data.source)
-        if data.supersedes:
-            previous = head(conn, data.supersedes.id)
-            if (
-                not previous
-                or previous.revision != data.supersedes.revision
-                or previous.definition["state"] != "confirmed"
-            ):
-                raise HTTPException(
-                    409, "The predecessor is no longer the current confirmed entry."
-                )
-            if previous.definition["category"] != data.category:
-                raise HTTPException(422, "Keep the predecessor's memory category.")
-        saved = insert(conn, project_id, item_id, data.revision + 1, definition)
-        audit(conn, principal, "memory.proposed")
-        return view(saved)
-
-
-def review(
-    project_id: UUID, item_id: UUID, data: Decision, principal
-):
-    with project_transaction(principal, "maintainer", "reviewer") as conn:
-        lock(conn, project_id, item_id)
-        current = head(conn, item_id)
-        if not current:
-            raise HTTPException(404, "Memory entry unavailable.")
-        if (
-            current.definition["state"] == data.state
-            and current.revision == data.revision + 1
-        ):
-            return view(current)
-        if (
-            current.revision != data.revision
-            or current.definition["state"] != "proposed"
-        ):
-            raise HTTPException(409, "Review the current proposal revision.")
-        validate_source(conn, Source(**current.definition["source"]))
-        prior = current.definition.get("supersedes")
-        if prior and data.state == "confirmed":
-            prior_id = UUID(prior["id"])
-            lock(conn, project_id, prior_id)
-            previous = head(conn, prior_id)
-            if (
-                not previous
-                or previous.revision != prior["revision"]
-                or previous.definition["state"] != "confirmed"
-            ):
-                raise HTTPException(
-                    409, "A competing proposal already changed this confirmed entry."
-                )
-            insert(
-                conn,
-                project_id,
-                prior_id,
-                previous.revision + 1,
-                {
-                    **previous.definition,
-                    "state": "superseded",
-                    "successor": str(item_id),
-                },
-            )
-        saved = insert(
-            conn,
-            project_id,
-            item_id,
-            current.revision + 1,
-            {**current.definition, "state": data.state},
-        )
-        audit(conn, principal, "memory." + data.state)
-        return view(saved)

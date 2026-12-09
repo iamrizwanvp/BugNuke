@@ -350,3 +350,7 @@ Catalog revisions now save through Django ORM. The same transaction validates pi
 ### Django ORM project memory reads
 
 Memory search and history now use Django ORM under the existing project scope. Search selects each entry's newest revision before applying state and case-insensitive text filters. Historical revisions remain ordered newest first. All 24 backend tests and the legacy upgrade witness passed.
+
+### Django ORM project memory proposals and review
+
+Memory proposals and reviews now write immutable revisions through Django ORM. The existing locks, source checks, and conflict handling still apply. Confirming a successor writes its decision, the predecessor's superseded revision, and the audit event in one project-scoped transaction. All 24 backend tests and the legacy upgrade witness passed.
