@@ -213,3 +213,21 @@ The disposable upgrade witness and all fifteen backend tests passed. Coverage in
 `python -m runner fixture-once` now claims one fixed synthetic no-op job, renews its lease and reports protocol completion. It never executes imported source or ERP actions and does not establish that a business case passed. A private, fsynced pending claim retains its UUID/token before the first request. A process lock prevents concurrent fixture clients using the same state directory. A lost completion response leaves the pending identity for restart; replay recovers the accepted terminal state without another completion submission. Unknown adapters/states and network failures retain pending state.
 
 Sixteen backend tests and the migration witness passed locally, including simulated lost-completion recovery. The Compose witness now runs the shipped CLI against an admitted synthetic job and checks the terminal job survives service recreation. GitHub verification is pending after push. Event sequences, reconciliation/outbox/Redis/Celery, retry generations, real engine adapters and the complete Phase 4A recovery witness remain open. Generic execution-enabled flags remain false.
+
+### Phase 4A.2 event sequence slice · 9 December 2026
+
+Added immutable project-scoped runner events with event UUID, sequence and a bounded fixture kind. Events authenticate the runner and claim, accept out-of-order arrival, return the contiguous watermark, acknowledge identical retries and reject conflicting UUID/sequence reuse. New events require a live lease. Completion checks its declared final sequence against the retained contiguous event set. The CLI emits deterministic started/finished event identities derived from its persisted claim, so response recovery reuses the same events. Historical zero-event fixture clients remain compatible by declaring final_sequence=0.
+
+Sixteen local tests and the migration witness passed, covering out-of-order arrival, missing-range completion denial, duplicate events, conflicting events and lost-completion recovery. The previous CLI commit f1e0382 passed GitHub verification. This event slice requires GitHub verification after push. Phase 4A remains open for background reconciliation/outbox/Redis/Celery, multiple attempt generations and kill/restart recovery. Phase 4B and the real testing engines remain upcoming.
+
+## Coverage checkpoint
+
+| Phase | Current coverage | Remaining gate |
+|---|---|---|
+| 1–2 | Foundation, persistence, identity and project access verified locally and in CI | Named deployment host qualification |
+| 3A–3B | Versioned catalog and reviewed memory verified | Later AI retrieval integration |
+| 3C | Manual step results, evidence, defect/retest lineage verified in CI | Dedicated visual and actual ERP walkthrough |
+| 4A.1 | Linux enrollment, reconnect and revocation verified in CI | Deployment packaging/rotation follow-ups |
+| 4A.2 | Durable admission, bounded single attempts, CLI fixture and event sequence implemented | Background dispatch/reconciliation and full protocol verification |
+| 4A.3 | Lost completion response recovery tested | Kill/restart, broker loss, retry generations and uncertain-write recovery |
+| 4B onward | Planned | Evidence sessions, engine adapters, AI, reporting and release qualification |

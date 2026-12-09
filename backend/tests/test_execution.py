@@ -123,7 +123,46 @@ class ExecutionTests(unittest.TestCase):
             ).status_code,
             409,
         )
-        completion = {**lease, "outcome": "passed", "classification": "fixture_noop"}
+        event2 = {
+            **lease,
+            "event_id": str(uuid4()),
+            "sequence": 2,
+            "kind": "fixture_finished",
+        }
+        event_url = endpoint + "/events"
+        self.assertEqual(
+            agent.post(event_url, json=event2, headers=headers).json()["contiguous"], 0
+        )
+        completion = {
+            **lease,
+            "outcome": "passed",
+            "classification": "fixture_noop",
+            "final_sequence": 2,
+        }
+        self.assertEqual(
+            agent.post(
+                endpoint + "/complete", json=completion, headers=headers
+            ).status_code,
+            409,
+        )
+        event1 = {
+            **lease,
+            "event_id": str(uuid4()),
+            "sequence": 1,
+            "kind": "fixture_started",
+        }
+        self.assertEqual(
+            agent.post(event_url, json=event1, headers=headers).json()["contiguous"], 2
+        )
+        self.assertEqual(
+            agent.post(event_url, json=event2, headers=headers).status_code, 200
+        )
+        self.assertEqual(
+            agent.post(
+                event_url, json={**event2, "kind": "fixture_started"}, headers=headers
+            ).status_code,
+            409,
+        )
         result = agent.post(endpoint + "/complete", json=completion, headers=headers)
         self.assertEqual(result.status_code, 200, result.text)
         self.assertEqual(

@@ -30,6 +30,7 @@ class Lease(Input):
 
 
 class Complete(Lease):
+    final_sequence: int = Field(default=0, ge=0, le=10000)
     outcome: Literal["passed", "failed"]
     classification: Literal["fixture_noop"]
 
@@ -155,6 +156,17 @@ def complete(
                 raise HTTPException(409, "Terminal result already differs.")
             return assignment(row)
         active(row)
+        count, maximum = conn.execute(
+            text(
+                "SELECT count(*),coalesce(max(sequence),0) FROM execution_event WHERE job_id=:job"
+            ),
+            {"job": job_id},
+        ).one()
+        if count != data.final_sequence or maximum != data.final_sequence:
+            raise HTTPException(
+                409,
+                "Event sequence incomplete. Replay missing events before completion.",
+            )
         row = conn.execute(
             text(
                 "UPDATE execution_job SET state=:state,terminal=CAST(:terminal AS jsonb) WHERE id=:id RETURNING *"
@@ -162,3 +174,68 @@ def complete(
             {"id": job_id, "state": data.outcome, "terminal": json.dumps(payload)},
         ).one()
         return assignment(row)
+
+
+class Event(Lease):
+    event_id: UUID
+    sequence: int = Field(ge=1, le=10000)
+    kind: Literal["fixture_started", "fixture_finished"]
+
+
+@router.post("/jobs/{job_id}/events")
+def event(
+    project_id: UUID, runner_id: UUID, job_id: UUID, data: Event, request: Request
+):
+    with runner_transaction(project_id, runner_id, request) as (conn, runner):
+        row = owned(conn, runner_id, job_id, data)
+        conn.execute(
+            text("SELECT pg_advisory_xact_lock(hashtextextended(:key,0))"),
+            {"key": "event:" + str(project_id) + str(data.event_id)},
+        )
+        prior = conn.execute(
+            text(
+                "SELECT * FROM execution_event WHERE event_id=:id OR (job_id=:job AND sequence=:seq)"
+            ),
+            {"id": data.event_id, "job": job_id, "seq": data.sequence},
+        ).all()
+        if prior:
+            if (
+                len(prior) != 1
+                or prior[0].job_id != job_id
+                or prior[0].event_id != data.event_id
+                or prior[0].sequence != data.sequence
+                or prior[0].kind != data.kind
+            ):
+                raise HTTPException(
+                    409, "Event identity already has different content."
+                )
+        else:
+            active(row)
+            conn.execute(
+                text(
+                    "INSERT INTO execution_event(project_id,job_id,event_id,sequence,kind) VALUES(:project,:job,:id,:seq,:kind)"
+                ),
+                {
+                    "project": project_id,
+                    "job": job_id,
+                    "id": data.event_id,
+                    "seq": data.sequence,
+                    "kind": data.kind,
+                },
+            )
+        sequences = (
+            conn.execute(
+                text(
+                    "SELECT sequence FROM execution_event WHERE job_id=:job ORDER BY sequence"
+                ),
+                {"job": job_id},
+            )
+            .scalars()
+            .all()
+        )
+        contiguous = 0
+        for sequence in sequences:
+            if sequence != contiguous + 1:
+                break
+            contiguous = sequence
+        return {"acknowledged": data.sequence, "contiguous": contiguous}

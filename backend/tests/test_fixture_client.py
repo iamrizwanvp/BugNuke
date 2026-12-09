@@ -29,6 +29,8 @@ class FixtureClientTests(unittest.TestCase):
                 }
             if path.endswith("/renew"):
                 return {"state": "running"}
+            if path.endswith("/events"):
+                return {"contiguous": body["sequence"]}
             completions += 1
             terminal = True
             raise RuntimeError("Simulated lost response")

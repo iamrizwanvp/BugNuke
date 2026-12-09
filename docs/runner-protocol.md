@@ -35,3 +35,7 @@ POST `/jobs/{job}/renew` under the runner prefix accepts the same identity. POST
 ### CLI protocol witness
 
 After `hello` advertises fixture_noop, run `python -m runner fixture-once` against an admitted synthetic job. Private pending state is saved before claiming. A lost response can be recovered by running the same command again. It renews and completes only the fixed no-op adapter; no business action, test script or target request is executed. A process lock prevents simultaneous clients sharing the directory. Terminal and idle replies remove pending state; errors preserve it. A protocol fixture passing must not be interpreted as the referenced ERP case passing.
+
+### Event sequence protocol
+
+POST `/jobs/{job}/events` under the authenticated runner prefix accepts the lease identity plus event_id, sequence (1–10000), and kind=fixture_started|fixture_finished. Identical retries are acknowledged; conflicting identity/sequence content returns 409. Out-of-order events are retained and the response includes a contiguous watermark. Completion accepts final_sequence; gaps or a different retained count return 409. The fixed CLI emits two deterministic events and completes with final_sequence=2. The zero-event compatibility path declares zero. This is protocol evidence, not ERP assertion evidence.

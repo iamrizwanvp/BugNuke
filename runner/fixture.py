@@ -5,7 +5,7 @@ import json
 import os
 import secrets
 import stat
-from uuid import uuid4, UUID
+from uuid import uuid4, UUID, uuid5
 
 
 def run_once(folder, identity, transport):
@@ -61,10 +61,25 @@ def run_once(folder, identity, transport):
                 raise RuntimeError("Unsupported adapter. No action executed.")
             UUID(assignment["job_id"])
             post("/jobs/" + assignment["job_id"] + "/renew", lease)
+            for sequence, kind in ((1, "fixture_started"), (2, "fixture_finished")):
+                post(
+                    "/jobs/" + assignment["job_id"] + "/events",
+                    {
+                        **lease,
+                        "event_id": str(uuid5(UUID(lease["claim_id"]), kind)),
+                        "sequence": sequence,
+                        "kind": kind,
+                    },
+                )
             # Deliberately no ERP, imported source or external target operation.
             result = post(
                 "/jobs/" + assignment["job_id"] + "/complete",
-                {**lease, "outcome": "passed", "classification": "fixture_noop"},
+                {
+                    **lease,
+                    "outcome": "passed",
+                    "classification": "fixture_noop",
+                    "final_sequence": 2,
+                },
             )
             state = result["state"]
         if state not in ("idle", "passed", "failed", "cancelled", "timed_out"):
