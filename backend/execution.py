@@ -109,3 +109,17 @@ def cancel(project_id: UUID, job_id: UUID, principal):
             raise HTTPException(404, "Job unavailable.")
         audit(conn, principal, "execution.cancelled")
         return view(row)
+
+
+def reconcile(project_id: UUID, principal):
+    """Fence expired leases after a control-plane or broker interruption."""
+    with project_transaction(principal, "maintainer", "reviewer") as conn:
+        expired = conn.execute(
+            text("""UPDATE execution_job
+                    SET state='timed_out'
+                    WHERE state='running'
+                      AND (lease_expires_at <= now() OR deadline <= now())
+                    RETURNING id""")
+        ).all()
+        audit(conn, principal, "execution.reconciled")
+        return {"timed_out": len(expired), "execution_enabled": False}

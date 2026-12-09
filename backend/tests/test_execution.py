@@ -12,6 +12,29 @@ from support import account
     os.environ.get("BUGNUKE_TEST_DB") == "1", "requires disposable migrated database"
 )
 class ExecutionTests(unittest.TestCase):
+    def test_reconcile_fences_expired_lease_without_replay(self):
+        client, _, project = account()
+        path = "/api/v1/projects/" + project["id"]
+        cid, jid = str(uuid4()), str(uuid4())
+        case = dict(title="Reconcile", engine="API", actor="Buyer", given="Draft", when="Submit", then="Pending", rule="Review", source="Policy", question="", approved=True)
+        self.assertEqual(client.put(path + "/cases/" + cid, json=case).status_code, 200)
+        token = client.post(path + "/runners/pairing-tokens", json={}).json()["token"]
+        agent = TestClient(app, base_url="http://localhost")
+        identity = agent.post(path + "/runners/pair", json=dict(token=token, instance_id=str(uuid4()), name="Reconcile", protocol=1, platform="linux")).json()
+        headers = {"authorization": "Bearer " + identity["credential"]}
+        agent.post(path + "/runners/" + identity["runner_id"] + "/hello", json=dict(protocol=1, platform="linux", capabilities=["fixture_noop"]), headers=headers)
+        request = dict(case_id=cid, revision=1, runner_id=identity["runner_id"], environment="Staging", build="fixture", adapter="fixture_noop")
+        self.assertEqual(client.put(path + "/execution/jobs/" + jid, json=request).status_code, 202)
+        lease = {"claim_id": str(uuid4()), "lease_token": "reconcile-token-0123456789abcdef"}
+        runner_path = path + "/runners/" + identity["runner_id"]
+        with patch("backend.leases.now", side_effect=[datetime.now(timezone.utc), datetime.now(timezone.utc) - timedelta(minutes=6), datetime.now(timezone.utc) - timedelta(minutes=6)]):
+            self.assertEqual(agent.post(runner_path + "/claims", json=lease, headers=headers).status_code, 200)
+        result = client.post(path + "/execution/reconcile", json={})
+        self.assertEqual(result.status_code, 200, result.text)
+        self.assertEqual(result.json()["timed_out"], 1)
+        self.assertFalse(result.json()["execution_enabled"])
+        self.assertEqual(agent.post(runner_path + "/claims", json=lease, headers=headers).json()["state"], "timed_out")
+
     def test_pinned_admission_replay_cancel_and_scope(self):
         client, _, project = account()
         path = "/api/v1/projects/" + project["id"]

@@ -382,3 +382,7 @@ Runner listings, pairing token issuance and revocation, and runner revocation no
 ### Django ORM runner pairing exchange and check-in
 
 The runner pairing exchange and check-in now use Django ORM. Enrollment still locks the pairing token and installation identity, and commits token consumption, runner creation, and the audit event together. Check-in locks the runner before validating its credential and writing last-seen data. Job operations share the same credential checks. All 24 backend tests and the legacy upgrade witness passed.
+
+### Phase 4A.3 reconciliation slice · 9 December 2026
+
+Added maintainer/reviewer-only `POST /execution/reconcile`. It fences running jobs whose lease or fixed deadline expired during a control-plane or broker interruption, records an audit event, and never replays uncertain work. The disposable upgrade witness and 25 backend tests passed, including an expired synthetic lease and post-reconciliation timeout state. Broker recovery, outbox delivery, retry generations, process restart and real adapters remain open.

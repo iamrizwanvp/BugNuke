@@ -36,3 +36,4 @@ route("runners/<uuid:runner_id>/jobs/<uuid:job_id>/events", "POST", leases.event
 route("execution/jobs", "GET", execution.jobs)
 route("execution/jobs/<uuid:job_id>", "PUT", execution.submit, execution.Submit, status=202)
 route("execution/jobs/<uuid:job_id>/cancel", "POST", execution.cancel)
+route("execution/reconcile", "POST", execution.reconcile)
