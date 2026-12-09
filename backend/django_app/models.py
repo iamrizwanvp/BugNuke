@@ -89,3 +89,16 @@ class ProjectEnvironment(models.Model):
     class Meta:
         managed = False
         db_table = "project_environment"
+
+
+class CaseRevision(models.Model):
+    pk = models.CompositePrimaryKey("project_id", "case_id", "revision")
+    project = models.ForeignKey(Project, on_delete=models.DO_NOTHING)
+    case_id = models.UUIDField()
+    revision = models.IntegerField()
+    definition = models.JSONField()
+    saved_at = models.DateTimeField(db_default=TransactionNow())
+
+    class Meta:
+        managed = False
+        db_table = "case_revision"

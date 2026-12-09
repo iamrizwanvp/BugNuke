@@ -56,6 +56,10 @@ class WorkspaceAPITests(unittest.TestCase):
         )
         case.update(revision=2, approved=False, then="New expectation")
         self.assertEqual(client.put(case_url, json=case).json()["revision"], 3)
+        history = client.get(case_url + "/revisions")
+        self.assertEqual(history.status_code, 200)
+        self.assertEqual([case["revision"] for case in history.json()], [3, 2, 1])
+        self.assertEqual(history.json()[1]["then"], "Pending approval")
         from starlette.testclient import TestClient
         from backend.django_app.asgi import application as app
 

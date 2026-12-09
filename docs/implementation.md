@@ -318,3 +318,7 @@ Registration writes the account, memberships, audit event and session through Dj
 ### Shared authentication rate limit through Django
 
 Sign-in, registration and runner pairing now use Django's database connection for the shared PostgreSQL rate limiter. The atomic upsert retains the peer and account counters and commits blocked attempts. The regression test verifies the limit and reset after the window expires. All 24 backend tests and the legacy upgrade check passed.
+
+### Django ORM case revision history
+
+The case revision endpoint reads immutable history through Django ORM under the existing project membership lock and PostgreSQL scope. Revisions remain newest first. The regression check verifies that a historical expectation survives a later edit. All 24 backend tests and the legacy upgrade check passed.

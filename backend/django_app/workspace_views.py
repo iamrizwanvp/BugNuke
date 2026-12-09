@@ -1,7 +1,11 @@
 """Django views for immutable business cases and manual results."""
 
 from backend import workspace_service as service
-from .identity_views import endpoint
+from backend.errors import HTTPException
+from backend.results import case_view
+
+from .identity_views import endpoint, project_transaction
+from .models import CaseRevision
 
 
 @endpoint(["GET"], project=True)
@@ -11,7 +15,16 @@ def workspace(request, response, user, principal, data, project_id):
 
 @endpoint(["GET"], project=True)
 def revisions(request, response, user, principal, data, project_id, case_id):
-    return service.case_history(project_id, case_id, principal)
+    with project_transaction(principal) as scoped_project:
+        history = [
+            case_view(row)
+            for row in CaseRevision.objects.filter(
+                project_id=scoped_project, case_id=case_id
+            ).order_by("-revision")
+        ]
+        if not history:
+            raise HTTPException(404, "Case unavailable.")
+        return history
 
 
 @endpoint(["PUT"], service.Case, project=True)

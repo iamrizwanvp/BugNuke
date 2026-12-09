@@ -113,19 +113,6 @@ def lock(conn, key):
     )
 
 
-def case_history(project_id: UUID, case_id: UUID, principal):
-    with project_transaction(principal) as conn:
-        rows = conn.execute(
-            text(
-                "SELECT * FROM case_revision WHERE case_id=:id ORDER BY revision DESC"
-            ),
-            {"id": case_id},
-        ).all()
-        if not rows:
-            raise HTTPException(404, "Case unavailable.")
-        return [case_view(row) for row in rows]
-
-
 def save_case(project_id: UUID, case_id: UUID, case: Case, principal):
     require_role(principal, "maintainer", "reviewer", "author")
     if case.approved:
