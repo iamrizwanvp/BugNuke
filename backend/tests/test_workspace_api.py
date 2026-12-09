@@ -2,7 +2,10 @@
 
 import os
 import unittest
+from unittest.mock import patch
 from uuid import uuid4
+from django.db import IntegrityError
+from backend.django_app.models import MemoryRevision
 from support import account
 from backend.identity import COOKIE
 
@@ -45,6 +48,12 @@ class WorkspaceAPITests(unittest.TestCase):
         case.update(question="", approved=True, revision=1)
         self.assertEqual(client.put(case_url, json=case).json()["revision"], 2)
         observation["revision"] = 2
+        with patch.object(MemoryRevision.objects, "create", side_effect=IntegrityError):
+            self.assertEqual(client.put(run_url, json=observation).status_code, 500)
+        self.assertEqual(client.get(prefix + "/workspace").json()["runs"], [])
+        self.assertNotIn(
+            "run.recorded", [entry["action"] for entry in client.get(prefix + "/audit").json()]
+        )
         result = client.put(run_url, json=observation)
         self.assertEqual(result.status_code, 200)
         self.assertEqual(client.put(run_url, json=observation).json(), result.json())

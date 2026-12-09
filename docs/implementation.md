@@ -354,3 +354,7 @@ Memory search and history now use Django ORM under the existing project scope. S
 ### Django ORM project memory proposals and review
 
 Memory proposals and reviews now write immutable revisions through Django ORM. The existing locks, source checks, and conflict handling still apply. Confirming a successor writes its decision, the predecessor's superseded revision, and the audit event in one project-scoped transaction. All 24 backend tests and the legacy upgrade witness passed.
+
+### Django ORM manual result recording and linked observations
+
+Manual result recording and retest claims now use Django ORM. The result, linked observation, and audit event commit together with any preview claim. The existing run lock, pinned case checks, and replay rules remain in force. The workspace regression test verifies that a linked observation failure rolls back the result and audit entry and that the request can be retried. All 24 backend tests and the legacy upgrade witness passed.

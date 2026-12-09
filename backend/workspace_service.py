@@ -1,16 +1,9 @@
-"""Shared case/result transactions, independent of HTTP routing."""
+"""Validated payloads for case revisions and manual results."""
 
-import json
 from typing import Annotated, Literal
 from uuid import UUID
-from .errors import HTTPException
 from pydantic import BaseModel, ConfigDict, Field, StringConstraints, model_validator
-from sqlalchemy import text
-from .identity import set_scope, require_role, audit, digest, project_transaction
 from .catalog import Reference
-from .memory import record_observation
-from .results import run_view, results_query, steps
-from .retests import consume, environment_revision
 
 Short = Annotated[str, StringConstraints(strip_whitespace=True, max_length=160)]
 Note = Annotated[str, StringConstraints(strip_whitespace=True, max_length=600)]
@@ -86,95 +79,3 @@ class Observation(Payload):
         str, StringConstraints(strip_whitespace=True, min_length=1, max_length=600)
     ]
     passed: bool
-
-
-def lock(conn, key):
-    conn.execute(
-        text("SELECT pg_advisory_xact_lock(hashtextextended(:key, 0))"), {"key": key}
-    )
-
-
-def record_run(
-    project_id: UUID,
-    run_id: UUID,
-    result: Observation,
-    principal,
-):
-    require_role(principal, "maintainer", "reviewer", "author")
-    values = result.model_dump(exclude={"preview_token", "checks"})
-    outcomes = [c.model_dump() for c in result.checks] if result.checks else None
-    with project_transaction(principal, "maintainer", "reviewer", "author") as conn:
-        lock(conn, "run:" + str(project_id) + str(run_id))
-        previous = conn.execute(
-            text(results_query + " WHERE m.id=:id"), {"id": run_id}
-        ).first()
-        if previous:
-            if previous.checks != outcomes or any(
-                previous._mapping[k] != v for k, v in values.items()
-            ):
-                raise HTTPException(409, "This run ID already has a different result.")
-            if previous.context.get("mode"):
-                token = conn.execute(
-                    text(
-                        "SELECT committed_run,user_id FROM retest_preview WHERE token_hash=:token"
-                    ),
-                    {"token": digest(result.preview_token or "")},
-                ).first()
-                if (
-                    not token
-                    or token.committed_run != run_id
-                    or token.user_id != principal["user_id"]
-                ):
-                    raise HTTPException(409, "Replay the original retest preview.")
-            elif result.preview_token:
-                raise HTTPException(
-                    409, "This result was recorded without a retest preview."
-                )
-            return run_view(previous)
-        source = conn.execute(
-            text(
-                "SELECT definition FROM case_revision WHERE case_id=:case_id AND revision=:revision"
-            ),
-            values,
-        ).scalar_one_or_none()
-        if not source or not source["approved"]:
-            raise HTTPException(
-                409, "Select an approved case revision before recording a run."
-            )
-        if outcomes is not None:
-            if len(outcomes) != len(steps(source)) or result.passed != all(
-                c["passed"] for c in outcomes
-            ):
-                raise HTTPException(
-                    422,
-                    "Record one outcome per pinned step and a matching overall result.",
-                )
-        elif source.get("steps"):
-            raise HTTPException(422, "Record an outcome for each pinned step.")
-        context = (
-            consume(conn, result.preview_token, run_id, principal, result)
-            if result.preview_token
-            else {
-                "environment_revision": environment_revision(conn, result.environment)
-            }
-        )
-        conn.execute(
-            text(
-                """INSERT INTO manual_result
-            (project_id, id, case_id, revision, environment, build, observed, passed,checks,context)
-            VALUES (:project,:id,:case_id,:revision,:environment,:build,:observed,:passed,CAST(:checks AS jsonb),CAST(:context AS jsonb))"""
-            ),
-            {
-                **values,
-                "project": project_id,
-                "id": run_id,
-                "checks": json.dumps(outcomes),
-                "context": json.dumps(context),
-            },
-        )
-        audit(conn, principal, "run.recorded")
-        recorded = run_view(
-            conn.execute(text(results_query + " WHERE m.id=:id"), {"id": run_id}).one()
-        )
-        record_observation(conn, project_id, recorded)
-        return recorded

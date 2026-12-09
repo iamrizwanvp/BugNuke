@@ -105,62 +105,6 @@ def preview(
     }
 
 
-def consume(conn, token, run_id, principal, result=None):
-    row = (
-        conn.execute(
-            text("SELECT * FROM retest_preview WHERE token_hash=:token FOR UPDATE"),
-            {"token": digest(token)},
-        )
-        .mappings()
-        .first()
-    )
-    if not row or row["user_id"] != principal["user_id"]:
-        raise HTTPException(409, "Preview unavailable. Create a new preview.")
-    if row["committed_run"] and row["committed_run"] != run_id:
-        raise HTTPException(409, "This preview already created a result.")
-    manifest = row["manifest"]
-    if result is not None and any(
-        str(getattr(result, key)) != str(manifest[key])
-        for key in ("case_id", "revision", "environment", "build")
-    ):
-        raise HTTPException(409, "The observation differs from its preview.")
-    if row["committed_run"] == run_id:
-        return manifest
-    if row["expires_at"] <= datetime.now(timezone.utc):
-        raise HTTPException(409, "Preview expired. Review a new preview.")
-    if manifest["mode"] == "verify_fix":
-        head = conn.execute(
-            text("SELECT max(revision) FROM case_revision WHERE case_id=:id"),
-            {"id": UUID(manifest["case_id"])},
-        ).scalar_one()
-        if head != manifest["case_head"]:
-            raise HTTPException(409, "The case changed. Review a new preview.")
-    if (
-        environment_revision(conn, manifest["environment"])
-        != manifest["environment_revision"]
-    ):
-        raise HTTPException(409, "Environment settings changed. Review a new preview.")
-    conn.execute(
-        text("UPDATE retest_preview SET committed_run=:run WHERE token_hash=:token"),
-        {"run": run_id, "token": digest(token)},
-    )
-    return manifest
-
-
 class Start(Input):
     preview_token: str = Field(min_length=20, max_length=100)
     run_id: UUID
-
-
-def start(
-    project_id: UUID, run_id: UUID, data: Start, principal
-):
-    with project_transaction(principal, "maintainer", "reviewer", "author") as conn:
-        if conn.execute(
-            text("SELECT 1 FROM manual_result WHERE id=:id"), {"id": data.run_id}
-        ).first():
-            raise HTTPException(409, "This result is already recorded.")
-        manifest = consume(conn, data.preview_token, data.run_id, principal)
-        if manifest["source_run_id"] != str(run_id):
-            raise HTTPException(409, "The preview belongs to another source run.")
-    return {"run_id": data.run_id}

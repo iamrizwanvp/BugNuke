@@ -1,12 +1,10 @@
 """Human-reviewed memory and separately labelled observations, scoped to a project."""
 
-import json
 from typing import Literal
 from uuid import UUID, uuid5
 
 from .errors import HTTPException
 from pydantic import Field, model_validator
-from sqlalchemy import text
 
 from .catalog import Reference
 from .identity import Input
@@ -46,20 +44,7 @@ def view(row):
     return {**row.definition, "id": str(row.id), "revision": row.revision}
 
 
-def insert(conn, project, id, revision, payload):
-    return conn.execute(
-        text("""INSERT INTO memory_revision(project_id,id,revision,definition)
-        VALUES(:project,:id,:revision,CAST(:data AS jsonb)) RETURNING *"""),
-        {
-            "project": project,
-            "id": id,
-            "revision": revision,
-            "data": json.dumps(payload),
-        },
-    ).one()
-
-
-def record_observation(conn, project, run):
+def observation(project, run):
     definition = {
         "category": "observation",
         "state": "observed",
@@ -85,4 +70,4 @@ def record_observation(conn, project, run):
         },
     }
     id = uuid5(namespace, str(project) + ":" + run["id"][4:])
-    insert(conn, project, id, 1, definition)
+    return id, definition

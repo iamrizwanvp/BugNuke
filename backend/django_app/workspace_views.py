@@ -14,6 +14,7 @@ from backend.results import case_view, run_view
 
 from .catalog_queries import resolve_revision
 from .database import runtime_transaction
+from . import result_writes
 from .identity_views import endpoint, project_transaction
 from .models import AuditEvent, CaseRevision, ManualResult
 
@@ -107,4 +108,4 @@ def save_case(request, response, user, principal, data, project_id, case_id):
 
 @endpoint(["PUT"], service.Observation, project=True)
 def record_run(request, response, user, principal, data, project_id, run_id):
-    return service.record_run(project_id, run_id, data, principal)
+    return result_writes.record_run(project_id, run_id, data, principal)

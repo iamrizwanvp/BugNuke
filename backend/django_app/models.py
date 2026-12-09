@@ -148,3 +148,16 @@ class MemoryRevision(models.Model):
     class Meta:
         managed = False
         db_table = "memory_revision"
+
+
+class RetestPreview(models.Model):
+    token_hash = models.TextField(primary_key=True)
+    project = models.ForeignKey(Project, on_delete=models.DO_NOTHING)
+    user = models.ForeignKey(AppUser, on_delete=models.DO_NOTHING)
+    manifest = models.JSONField()
+    expires_at = models.DateTimeField()
+    committed_run = models.UUIDField(null=True)
+
+    class Meta:
+        managed = False
+        db_table = "retest_preview"
