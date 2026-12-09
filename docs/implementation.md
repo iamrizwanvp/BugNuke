@@ -386,3 +386,7 @@ The runner pairing exchange and check-in now use Django ORM. Enrollment still lo
 ### Phase 4A.3 reconciliation slice · 9 December 2026
 
 Added maintainer/reviewer-only `POST /execution/reconcile`. It fences running jobs whose lease or fixed deadline expired during a control-plane or broker interruption, records an audit event, and never replays uncertain work. The disposable upgrade witness and 25 backend tests passed, including an expired synthetic lease and post-reconciliation timeout state. Broker recovery, outbox delivery, retry generations, process restart and real adapters remain open.
+
+### Phase 4A.2 durable outbox slice · 9 December 2026
+
+Job admission now writes a project-scoped, unique `job_queued` intent to the PostgreSQL execution outbox in the same transaction as the job. This preserves a replayable wakeup when a broker is unavailable; no worker consumes it yet and execution remains disabled. The new Alembic upgrade, legacy witness and 25 backend tests passed. Broker draining, delivery acknowledgements, retry generations and restart recovery remain open.

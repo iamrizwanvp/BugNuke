@@ -1,6 +1,7 @@
 """Durable request admission. Claiming and execution remain disabled."""
 
 import json
+from uuid import uuid4
 from typing import Literal
 from uuid import UUID
 from .errors import HTTPException
@@ -84,6 +85,10 @@ def submit(
             ),
             {"project": project_id, "id": job_id, "manifest": json.dumps(manifest)},
         ).one()
+        conn.execute(
+            text("INSERT INTO execution_outbox(project_id,id,job_id,kind,payload) VALUES(:project,:id,:job,'job_queued',CAST(:payload AS jsonb))"),
+            {"project": project_id, "id": uuid4(), "job": job_id, "payload": json.dumps({"job_id": str(job_id)})},
+        )
         audit(conn, principal, "execution.queued")
         return view(saved)
 
