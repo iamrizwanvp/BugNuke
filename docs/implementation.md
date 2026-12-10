@@ -430,3 +430,7 @@ The provider connection-test endpoint now performs a bounded Gemini model-list r
 ### Orchestrator usage and persisted budget hooks · 10 December 2026
 
 The orchestrator now records normalized usage after each successful completion through an injected recorder and checks persisted usage through an injected budget callback before dispatch. This keeps provider adapters independent from storage while allowing project policy enforcement. The contract tests cover both usage callbacks and persisted budget rejection. Wiring the callbacks to an authenticated project task service and monthly database query remains part of the API/settings integration slice.
+
+### AI settings and authenticated usage · 10 December 2026
+
+Added authenticated project APIs for usage totals and a provider/policy settings surface. Maintainers can enter a provider, model, endpoint, capability declaration and credential; the UI displays credential presence only and supports a safe connection test. Project usage totals are read through the existing project authorization boundary. Provider-specific policy editing and live adapter wiring remain limited to the configured adapters.

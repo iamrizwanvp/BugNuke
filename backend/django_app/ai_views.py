@@ -6,6 +6,7 @@ from .identity_views import endpoint, project_transaction
 from .models import AIProviderConfig, AIUsageEvent, AIAgentPolicy
 from backend.secrets import cipher
 from backend.errors import HTTPException
+from backend.ai_usage import totals
 from urllib.request import Request, urlopen
 import json
 
@@ -87,3 +88,8 @@ def save_policy(request, response, user, principal, data, project_id):
         current = AIAgentPolicy.objects.filter(project_id=scoped, id=policy_id).aggregate(Max("revision"))["revision__max"] or 0
         row = AIAgentPolicy.objects.create(project_id=scoped, id=policy_id, revision=current + 1, agent=data.agent, provider_config_id=data.provider_config_id, fallback_config_ids=data.fallback_config_ids, allowed_tools=data.allowed_tools, monthly_budget_units=data.monthly_budget_units, data_sharing=data.data_sharing)
         return {"id": str(row.id), "revision": row.revision, "agent": row.agent, "provider_config_id": str(row.provider_config_id), "fallback_config_ids": row.fallback_config_ids, "allowed_tools": row.allowed_tools, "monthly_budget_units": row.monthly_budget_units, "data_sharing": row.data_sharing}
+
+@endpoint(["GET"], project=True)
+def usage(request, response, user, principal, data, project_id):
+    with project_transaction(principal) as scoped:
+        return totals(scoped)

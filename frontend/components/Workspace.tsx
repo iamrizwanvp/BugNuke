@@ -60,6 +60,7 @@ import type { CatalogItem } from "../lib/catalog";
 import { Memory } from "./Memory";
 import { RunTools, type RetestPreview, type Defect } from "./RunTools";
 import { Defects } from "./Defects";
+import { AISettings } from "./AISettings";
 import { Onboarding } from "./Onboarding";
 const engineInfo = {
   "Web UI": { icon: Monitor, tool: "Playwright", shade: "blue" },
@@ -1160,6 +1161,7 @@ export function Workspace() {
               </p>
             </section>
           )}
+          {section === "Settings" && selected && <AISettings project={selected.id} editable={selected.role === "maintainer"} />}
           <footer>
             <span>
               <span className="footer-dot" />
