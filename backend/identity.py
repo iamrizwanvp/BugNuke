@@ -150,7 +150,7 @@ def set_session_cookie(response, token, secure):
 
 
 class Environment(Input):
-    name: Literal["Staging", "Sandbox"]
+    name: Literal["QA", "Staging", "Sandbox"]
     base_url: str = Field(min_length=1, max_length=2048)
     revision: int = Field(default=0, ge=0)
     credential: SecretStr | None = None

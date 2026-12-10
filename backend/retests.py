@@ -11,7 +11,7 @@ from .identity import Input
 
 class Retest(Input):
     mode: Literal["reproduce", "verify_fix"]
-    environment: Literal["Staging", "Sandbox"]
+    environment: Literal["QA", "Staging", "Sandbox"]
     build: str = Field(min_length=1, max_length=160)
     defect_id: UUID | None = None
 

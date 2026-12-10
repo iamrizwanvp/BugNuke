@@ -73,7 +73,7 @@ class Observation(Payload):
     checks: list[Outcome] | None = Field(default=None, min_length=1, max_length=50)
     case_id: UUID
     revision: int = Field(ge=1)
-    environment: Literal["Staging", "Sandbox"]
+    environment: Literal["QA", "Staging", "Sandbox"]
     build: Required
     observed: Annotated[
         str, StringConstraints(strip_whitespace=True, min_length=1, max_length=600)

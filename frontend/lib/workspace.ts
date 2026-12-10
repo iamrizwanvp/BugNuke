@@ -1,7 +1,7 @@
 import type { CaseSpec } from "./business-cases";
 export const engines = ["Web UI", "Mobile App", "API", "Performance"] as const;
 export type Engine = (typeof engines)[number];
-export type Environment = "Staging" | "Sandbox";
+export type Environment = "QA" | "Staging" | "Sandbox";
 export type Check = {
   name: string;
   passed: boolean;
@@ -96,7 +96,7 @@ export function isRun(value: unknown): value is Run {
     typeof r.build === "string" &&
     Number.isFinite(Date.parse(r.time)) &&
     isEngine(r.engine) &&
-    ["Staging", "Sandbox"].includes(r.environment) &&
+    ["QA", "Staging", "Sandbox"].includes(r.environment) &&
     Array.isArray(r.checks) &&
     r.checks.length > 0 &&
     r.checks.every(

@@ -17,7 +17,7 @@ class Submit(Input):
     case_id: UUID
     revision: int = Field(ge=1)
     runner_id: UUID
-    environment: Literal["Staging", "Sandbox"]
+    environment: Literal["QA", "Staging", "Sandbox"]
     build: str = Field(min_length=1, max_length=160, pattern=r"\S")
     adapter: Literal["fixture_noop"]
 
