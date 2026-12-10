@@ -410,3 +410,7 @@ The isolated Compose project `bugnukephase0review` built and started the Django 
 ### Provider-neutral AI contracts · 10 December 2026
 
 Added the first approved slice of the provider-independent AI architecture. `backend/ai_contracts.py` defines provider/model capabilities, agent policies and normalized requests/responses without provider credentials. `backend/ai_orchestrator.py` enforces required capabilities, tool allowlists, explicit fallback order, connection health and a hard usage budget. The deterministic mock adapter and four contract tests provide the first provider-neutral harness. Real provider adapters, persistent usage records, encrypted provider settings, MCP transport and ARTEMIS integration remain pending until their respective phases.
+
+### MCP Client / Tool Bridge contracts · 10 December 2026
+
+Added `backend/mcp_bridge.py`, a reusable fail-closed bridge contract for MCP tool discovery and invocation. It filters tools by agent policy, distinguishes read-only, controlled and high-impact operations, requires explicit approval for high-impact tools, bounds result size and uses a transport interface so native MCP and provider function-calling adapters can share the same policy boundary. Four mock-transport tests pass. A real MCP transport, persistent tool audit records and ARTEMIS MCP discovery remain pending.
