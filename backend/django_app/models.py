@@ -224,3 +224,35 @@ class Runner(models.Model):
     class Meta:
         managed = False
         db_table = "runner"
+
+
+class AIProviderConfig(models.Model):
+    pk = models.CompositePrimaryKey("project_id", "id", "revision")
+    project = models.ForeignKey(Project, on_delete=models.DO_NOTHING)
+    id = models.UUIDField()
+    revision = models.IntegerField()
+    provider = models.TextField()
+    model = models.TextField()
+    definition = models.JSONField()
+    credential = models.BinaryField(null=True)
+    created_at = models.DateTimeField(db_default=TransactionNow())
+
+    class Meta:
+        managed = False
+        db_table = "ai_provider_config"
+
+
+class AIUsageEvent(models.Model):
+    project = models.ForeignKey(Project, on_delete=models.DO_NOTHING)
+    id = models.UUIDField(primary_key=True)
+    provider = models.TextField()
+    model = models.TextField()
+    agent = models.TextField()
+    input_units = models.IntegerField()
+    output_units = models.IntegerField()
+    estimated_cost = models.DecimalField(max_digits=18, decimal_places=8, null=True)
+    created_at = models.DateTimeField(db_default=TransactionNow())
+
+    class Meta:
+        managed = False
+        db_table = "ai_usage_event"
