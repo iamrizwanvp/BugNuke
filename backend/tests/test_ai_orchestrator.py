@@ -39,6 +39,21 @@ class AIOrchestratorTests(unittest.TestCase):
         orchestrator = AIOrchestrator({("custom", "internal"): MockAdapter(config)})
         self.assertEqual(orchestrator.connection_tests(AgentPolicy(name="custom", primary=config))[0]["healthy"], True)
 
+    def test_records_usage_after_completion(self):
+        config = model(ProviderKind.OLLAMA, "local")
+        recorded = []
+        policy = AgentPolicy(name="planner", primary=config)
+        orchestrator = AIOrchestrator({("ollama", "local"): MockAdapter(config)}, usage_recorder=lambda p, r: recorded.append((p.name, r.input_units, r.output_units)))
+        orchestrator.complete(policy, AIRequest(task_id="x", prompt="plan", estimated_input_units=2, estimated_output_units=3))
+        self.assertEqual(recorded, [("planner", 2, 3)])
+
+    def test_persisted_budget_is_checked_before_provider_call(self):
+        config = model(ProviderKind.OLLAMA, "local")
+        policy = AgentPolicy(name="planner", primary=config, monthly_budget_units=4)
+        orchestrator = AIOrchestrator({("ollama", "local"): MockAdapter(config)}, persisted_units=lambda _: 3)
+        with self.assertRaisesRegex(AIUnavailable, "persisted"):
+            orchestrator.complete(policy, AIRequest(task_id="x", prompt="plan", estimated_input_units=2))
+
 
 if __name__ == "__main__":
     unittest.main()

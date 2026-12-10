@@ -426,3 +426,7 @@ Added `backend/provider_adapters.py`, a normalized HTTP adapter boundary for Gem
 ### Gemini capability check and usage recording · 10 December 2026
 
 The provider connection-test endpoint now performs a bounded Gemini model-list request using the encrypted credential only in memory, detects whether the configured model is present, and returns safe capability metadata without returning the key. Unsupported providers remain explicitly untested. `backend/ai_usage.py` records project-scoped input/output units and estimated cost without storing prompts or credentials, and provides scoped totals for budget reconciliation.
+
+### Orchestrator usage and persisted budget hooks · 10 December 2026
+
+The orchestrator now records normalized usage after each successful completion through an injected recorder and checks persisted usage through an injected budget callback before dispatch. This keeps provider adapters independent from storage while allowing project policy enforcement. The contract tests cover both usage callbacks and persisted budget rejection. Wiring the callbacks to an authenticated project task service and monthly database query remains part of the API/settings integration slice.

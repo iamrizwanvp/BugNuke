@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 from dataclasses import dataclass
+from typing import Callable
 from uuid import uuid4
 
 from .ai_contracts import AIAdapter, AIRequest, AIResponse, AgentPolicy, ModelConfig, missing_capabilities
@@ -49,9 +50,11 @@ class MockAdapter:
 
 
 class AIOrchestrator:
-    def __init__(self, adapters: dict[tuple[str, str], AIAdapter], ledger: UsageLedger | None = None):
+    def __init__(self, adapters: dict[tuple[str, str], AIAdapter], ledger: UsageLedger | None = None, usage_recorder: Callable[[AgentPolicy, AIResponse], None] | None = None, persisted_units: Callable[[AgentPolicy], int] | None = None):
         self.adapters = adapters
         self.ledger = ledger or UsageLedger()
+        self.usage_recorder = usage_recorder
+        self.persisted_units = persisted_units
 
     def _adapter(self, config: ModelConfig) -> AIAdapter:
         try:
@@ -81,6 +84,12 @@ class AIOrchestrator:
             if not healthy:
                 last_error = message
                 continue
+            if self.persisted_units is not None and policy.monthly_budget_units:
+                if self.persisted_units(policy) + estimate > policy.monthly_budget_units:
+                    raise AIUnavailable("The persisted agent policy budget would be exceeded.")
             self.ledger.reserve(policy, estimate)
-            return adapter.complete(request)
+            response = adapter.complete(request)
+            if self.usage_recorder is not None:
+                self.usage_recorder(policy, response)
+            return response
         raise AIUnavailable(last_error)
