@@ -9,7 +9,8 @@ SECRET_KEY = os.environ.get(
     "BUGNUKE_DJANGO_SECRET_KEY", "development-only-no-django-auth-enabled"
 )
 DEBUG = False
-ALLOWED_HOSTS = ["localhost", "127.0.0.1", "[::1]"]
+_configured_hosts = [host.strip() for host in os.getenv("BUGNUKE_ALLOWED_HOSTS", "").split(",") if host.strip()]
+ALLOWED_HOSTS = ["localhost", "127.0.0.1", "[::1]", *_configured_hosts]
 ROOT_URLCONF = "backend.django_app.urls"
 INSTALLED_APPS = ["backend.django_app"]
 MIDDLEWARE = ["django.middleware.security.SecurityMiddleware"]
