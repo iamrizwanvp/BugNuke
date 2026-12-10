@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+from urllib.request import Request, urlopen
 from typing import Any, Callable
 from uuid import uuid4
 
@@ -14,6 +15,42 @@ class ProviderAdapterError(RuntimeError):
 
 
 Transport = Callable[[str, dict[str, str], dict[str, Any]], dict[str, Any]]
+
+
+def probe_provider(provider: str, model: str, endpoint: str | None, credential: str, opener=urlopen) -> dict[str, Any]:
+    """Perform a bounded, provider-specific health/model probe without exposing secrets."""
+    base = (endpoint or {
+        "gemini": "https://generativelanguage.googleapis.com/v1beta",
+        "openai": "https://api.openai.com/v1",
+        "openrouter": "https://openrouter.ai/api/v1",
+        "xai": "https://api.x.ai/v1",
+        "ollama": "http://127.0.0.1:11434",
+    }.get(provider, "")).rstrip("/")
+    if not base:
+        raise ProviderAdapterError("A provider endpoint is required for this adapter.")
+    if provider == "gemini":
+        url = base + "/models?key=" + credential
+        headers = {"accept": "application/json"}
+    elif provider == "ollama":
+        url, headers = base + "/api/tags", {"accept": "application/json"}
+    elif provider == "anthropic":
+        # Anthropic has no stable public model-list endpoint; use a harmless bounded metadata request.
+        url, headers = base + "/v1/messages", {"accept": "application/json", "x-api-key": credential, "anthropic-version": "2023-06-01", "content-type": "application/json"}
+    else:
+        url, headers = base + "/models", {"accept": "application/json", "authorization": "Bearer " + credential}
+    request = Request(url, headers=headers, method="GET" if provider != "anthropic" else "POST")
+    if provider == "anthropic":
+        request.data = json.dumps({"model": model, "max_tokens": 1, "messages": [{"role": "user", "content": "health"}]}).encode()
+    with opener(request, timeout=10) as result:
+        payload = json.loads(result.read(1024 * 1024))
+    models = payload.get("models", []) if isinstance(payload, dict) else []
+    if provider == "ollama":
+        names = [item.get("name", "") for item in models]
+    elif provider == "gemini":
+        names = [item.get("name", "") for item in models]
+    else:
+        names = [item.get("id", "") for item in models]
+    return {"model_found": any(name == model or name.endswith("/" + model) or name.endswith(model) for name in names), "models_seen": len(names)}
 
 
 class HTTPProviderAdapter:
