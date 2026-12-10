@@ -34,6 +34,18 @@ services:
     depends_on:
       db:
         condition: service_healthy
+  reconciler:
+    build: .
+    command: ["python", "-m", "backend.reconcile_worker", "--interval", "10"]
+    restart: unless-stopped
+    environment:
+      BUGNUKE_DATABASE_URL: postgresql+psycopg://db/bugnuke
+      PGPASSWORD: ${BUGNUKE_DB_PASSWORD:?Set BUGNUKE_DB_PASSWORD in your shell}
+      PGUSER: bugnuke
+      PGDATABASE: bugnuke
+    depends_on:
+      db:
+        condition: service_healthy
 volumes:
   workspace_db:
   workspace_artifacts:

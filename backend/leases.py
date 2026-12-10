@@ -48,7 +48,7 @@ def assignment(row):
     return {
         "job_id": row.id,
         "claim_id": row.claim_id,
-        "generation": 1,
+        "generation": row.generation,
         "lease_expires_at": row.lease_expires_at,
         "deadline": row.deadline,
         "manifest": row.manifest,

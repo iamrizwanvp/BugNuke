@@ -5,6 +5,10 @@ from datetime import datetime, timedelta, timezone
 from uuid import uuid4
 from starlette.testclient import TestClient
 from backend.django_app.asgi import application as app
+from backend.db import engine
+from backend.identity import set_scope
+from backend.reconcile_worker import sweep_once
+from sqlalchemy import text
 from support import account
 
 
@@ -34,6 +38,30 @@ class ExecutionTests(unittest.TestCase):
         self.assertEqual(result.json()["timed_out"], 1)
         self.assertFalse(result.json()["execution_enabled"])
         self.assertEqual(agent.post(runner_path + "/claims", json=lease, headers=headers).json()["state"], "timed_out")
+        retry_id = str(uuid4())
+        retry_url = path + "/execution/jobs/" + retry_id + "/retry"
+        self.assertEqual(client.post(path + "/execution/jobs/" + jid + "/retry", json={"job_id": jid}).status_code, 409)
+        retried = client.post(retry_url, json={"job_id": jid})
+        self.assertEqual(retried.status_code, 200, retried.text)
+        self.assertEqual(retried.json()["generation"], 2)
+        self.assertEqual(retried.json()["retry_of"], jid)
+        self.assertEqual(client.post(retry_url, json={"job_id": jid}).json(), retried.json())
+        self.assertEqual(client.post(path + "/execution/jobs/" + str(uuid4()) + "/retry", json={"job_id": jid}).status_code, 409)
+        next_lease = {**lease, "claim_id": str(uuid4())}
+        assigned = agent.post(runner_path + "/claims", json=next_lease, headers=headers)
+        self.assertEqual(assigned.status_code, 200, assigned.text)
+        self.assertEqual(assigned.json()["job_id"], retry_id)
+        self.assertEqual(assigned.json()["generation"], 2)
+        with engine.begin() as conn:
+            set_scope(conn, project["id"])
+            conn.execute(
+                text("UPDATE execution_job SET lease_expires_at=now()-interval '1 second' WHERE id=:id"),
+                {"id": retry_id},
+            )
+        self.assertGreaterEqual(sweep_once(), 1)
+        self.assertEqual(sweep_once(), 0)
+        jobs = client.get(path + "/execution/jobs").json()
+        self.assertEqual(next(job for job in jobs if job["id"] == retry_id)["state"], "timed_out")
 
     def test_pinned_admission_replay_cancel_and_scope(self):
         client, _, project = account()
