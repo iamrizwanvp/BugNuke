@@ -256,3 +256,21 @@ class AIUsageEvent(models.Model):
     class Meta:
         managed = False
         db_table = "ai_usage_event"
+
+
+class AIAgentPolicy(models.Model):
+    pk = models.CompositePrimaryKey("project_id", "id", "revision")
+    project = models.ForeignKey(Project, on_delete=models.DO_NOTHING)
+    id = models.UUIDField()
+    revision = models.IntegerField()
+    agent = models.TextField()
+    provider_config_id = models.UUIDField()
+    fallback_config_ids = models.JSONField()
+    allowed_tools = models.JSONField()
+    monthly_budget_units = models.IntegerField()
+    data_sharing = models.TextField()
+    created_at = models.DateTimeField(db_default=TransactionNow())
+
+    class Meta:
+        managed = False
+        db_table = "ai_agent_policy"

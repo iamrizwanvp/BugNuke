@@ -109,6 +109,8 @@ urlpatterns += [
     path("api/v1/projects/<uuid:project_id>/ai/providers", ai_views.providers),
     path("api/v1/projects/<uuid:project_id>/ai/providers/configure", ai_views.save),
     path("api/v1/projects/<uuid:project_id>/ai/providers/<uuid:config_id>/test", ai_views.connection_test),
+    path("api/v1/projects/<uuid:project_id>/ai/policies", ai_views.policies),
+    path("api/v1/projects/<uuid:project_id>/ai/policies/configure", ai_views.save_policy),
 ]
 
 from django.views.static import serve

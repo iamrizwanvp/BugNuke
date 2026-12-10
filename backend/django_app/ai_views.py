@@ -3,7 +3,7 @@ from uuid import uuid4
 from pydantic import BaseModel, Field, SecretStr
 from django.db.models import Max
 from .identity_views import endpoint, project_transaction
-from .models import AIProviderConfig, AIUsageEvent
+from .models import AIProviderConfig, AIUsageEvent, AIAgentPolicy
 from backend.secrets import cipher
 from backend.errors import HTTPException
 
@@ -15,6 +15,15 @@ class ProviderInput(BaseModel):
     credential: SecretStr | None = None
     capabilities: list[str] = Field(default_factory=list, max_length=20)
     agent: str = Field(default="bugnuke", min_length=1, max_length=80)
+
+class PolicyInput(BaseModel):
+    id: str | None = None
+    agent: str = Field(min_length=1, max_length=80)
+    provider_config_id: str
+    fallback_config_ids: list[str] = Field(default_factory=list, max_length=8)
+    allowed_tools: list[str] = Field(default_factory=list, max_length=100)
+    monthly_budget_units: int = Field(default=0, ge=0)
+    data_sharing: str = Field(default="project_scoped", pattern="^(project_scoped|local_only|approved_external)$")
 
 @endpoint(["GET"], project=True)
 def providers(request, response, user, principal, data, project_id):
@@ -43,3 +52,23 @@ def connection_test(request, response, user, principal, data, project_id, config
             raise HTTPException(404, "AI provider configuration unavailable.")
         # Real network adapters are intentionally added in the provider-adapter phase.
         return {"status": "not_tested", "provider": row.provider, "model": row.model, "message": "Provider adapter not installed; no external request was made."}
+
+@endpoint(["GET"], project=True)
+def policies(request, response, user, principal, data, project_id):
+    with project_transaction(principal) as scoped:
+        rows = AIAgentPolicy.objects.filter(project_id=scoped).order_by("agent", "-revision")
+        latest = {}
+        for row in rows:
+            latest.setdefault(row.agent, row)
+        return [{"id": str(row.id), "revision": row.revision, "agent": row.agent, "provider_config_id": str(row.provider_config_id), "fallback_config_ids": row.fallback_config_ids, "allowed_tools": row.allowed_tools, "monthly_budget_units": row.monthly_budget_units, "data_sharing": row.data_sharing} for row in latest.values()]
+
+@endpoint(["PUT"], PolicyInput, project=True)
+def save_policy(request, response, user, principal, data, project_id):
+    with project_transaction(principal, "maintainer") as scoped:
+        provider = AIProviderConfig.objects.filter(project_id=scoped, id=data.provider_config_id).order_by("-revision").first()
+        if not provider:
+            raise HTTPException(422, "Select a provider configuration belonging to this project.")
+        policy_id = data.id or str(uuid4())
+        current = AIAgentPolicy.objects.filter(project_id=scoped, id=policy_id).aggregate(Max("revision"))["revision__max"] or 0
+        row = AIAgentPolicy.objects.create(project_id=scoped, id=policy_id, revision=current + 1, agent=data.agent, provider_config_id=data.provider_config_id, fallback_config_ids=data.fallback_config_ids, allowed_tools=data.allowed_tools, monthly_budget_units=data.monthly_budget_units, data_sharing=data.data_sharing)
+        return {"id": str(row.id), "revision": row.revision, "agent": row.agent, "provider_config_id": str(row.provider_config_id), "fallback_config_ids": row.fallback_config_ids, "allowed_tools": row.allowed_tools, "monthly_budget_units": row.monthly_budget_units, "data_sharing": row.data_sharing}

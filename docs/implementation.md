@@ -414,3 +414,7 @@ Added the first approved slice of the provider-independent AI architecture. `bac
 ### MCP Client / Tool Bridge contracts · 10 December 2026
 
 Added `backend/mcp_bridge.py`, a reusable fail-closed bridge contract for MCP tool discovery and invocation. It filters tools by agent policy, distinguishes read-only, controlled and high-impact operations, requires explicit approval for high-impact tools, bounds result size and uses a transport interface so native MCP and provider function-calling adapters can share the same policy boundary. Four mock-transport tests pass. A real MCP transport, persistent tool audit records and ARTEMIS MCP discovery remain pending.
+
+### Persistent AI policies · 10 December 2026
+
+Added migration `0013_ai_agent_policies` and project-scoped policy endpoints. BUGNUKE and ARTEMIS can now have separate immutable policy revisions referencing provider configurations, fallback configuration IDs, allowed tools, data-sharing mode and hard monthly budget units. A policy cannot reference a provider from another project. Provider adapters, usage reconciliation and UI settings remain pending.
