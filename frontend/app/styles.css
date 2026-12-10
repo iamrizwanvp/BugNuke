@@ -1124,6 +1124,39 @@ button:disabled {
 .project select{max-width:240px;background:transparent;border:0;font-size:13px;}
 .workspace-access{display:grid;gap:15px;}
 @media(max-width:690px){.project:has(select){display:block;position:absolute;top:80px;left:22px;z-index:3;}.project:has(select) svg{display:none;}.project select{max-width:280px;}.app:has(.project select) .shell{margin-top:56px;}}
+
+/* Shell styling based on the supplied BugNuke command center demo. */
+:root{--ink:#202530;--muted:#7e8796;--radius:14px;--glass:#fff;--border:#e9ecf1;--softshadow:0 2px 7px rgba(23,33,52,.025)}
+html,body{background:#e9ebef;color:var(--ink)}
+.app{max-width:1600px;min-height:calc(100vh - 38px);margin:19px auto;padding:0;background:#f4f5f7;border:1px solid #fff;border-radius:17px;box-shadow:0 28px 90px rgba(22,29,44,.14);overflow:hidden}
+.topbar{height:58px;padding:0 24px;border:0;border-bottom:1px solid var(--border);border-radius:0;background:#fff;box-shadow:none;backdrop-filter:none}
+.brand{font-size:16px;letter-spacing:.04em;font-weight:800}
+.brand-icon{width:33px;height:33px;border-radius:10px;background:linear-gradient(145deg,#7668f5,#5142d3);box-shadow:0 5px 12px rgba(102,87,232,.22)}
+.brand-icon svg{width:19px;height:19px}
+.top-separator{background:#e9ecf1}
+.project{font-size:12px;color:#515968}
+.search-button,.env{height:32px;border:1px solid var(--border);background:#fff;border-radius:8px;font-size:11px}
+.shell{grid-template-columns:236px minmax(0,1fr);gap:0;margin:0;min-height:calc(100vh - 97px)}
+.sidebar{position:relative;top:auto;align-self:stretch;min-height:0;padding:19px 12px;border:0;border-right:1px solid var(--border);border-radius:0;background:#fafbfc;box-shadow:none;backdrop-filter:none}
+.nav-label{margin:12px 10px 7px;padding:0;color:#9ca4af;font-size:10px;font-weight:750;letter-spacing:.09em;text-transform:uppercase}
+.nav-item{min-height:37px;margin-bottom:3px;padding:0 10px;border-radius:9px;color:#667080;font-size:12px;font-weight:550;gap:10px}
+.nav-item svg{width:16px;height:16px}
+.nav-item.active{border-color:transparent;background:#efedff;box-shadow:none;color:#5a4cdd;font-weight:700}
+.nav-item.active svg{color:#5a4cdd}
+.nav-item:hover{background:#f1f2f7}
+.nav-base{padding-top:12px}
+.profile{border-top:1px solid var(--border);padding-top:14px}
+.shell > main{min-width:0;padding:26px 29px 34px}
+.page-heading{margin:0 0 20px}
+.crumb{color:#98a0ac;font-size:11px}
+h1{font-size:clamp(24px,2vw,30px);font-weight:750;letter-spacing:-.04em}
+h2{font-weight:700}
+.primary{border:1px solid #6657e8;border-radius:9px;background:#6657e8;box-shadow:0 5px 12px rgba(102,87,232,.17);font-size:11px;font-weight:650}
+.primary:hover{background:#5849dc}
+.secondary{border-radius:9px}
+.panel{border:1px solid var(--border);border-radius:14px;background:#fff;box-shadow:var(--softshadow);backdrop-filter:none}
+@media(max-width:920px){.app{margin:0;min-height:100vh;border-radius:0}.shell{min-height:calc(100vh - 58px)}.sidebar{display:none}.shell > main{padding:20px}.topbar{padding:0 18px}.menu-toggle{display:grid!important}.mobile-nav{background:#fff;border-color:var(--border);box-shadow:0 12px 24px rgba(23,33,52,.12)}}
+@media(max-width:690px){.shell{display:block}.shell > main{padding:17px 13px}.topbar{height:58px}.app:has(.project select) .shell{margin-top:0}.project:has(select){position:static;display:flex}.project select{max-width:120px}}
 .catalog-editor label{display:grid;gap:5px;margin:14px 0;font-size:14px;}
 .catalog-editor textarea{font:inherit;width:100%;padding:10px 12px;border:1px solid #cdc4d8;border-radius:10px;background:#fff;resize:vertical;}
 .catalog-editor .review-confirm{display:flex;}

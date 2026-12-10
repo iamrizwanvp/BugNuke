@@ -605,7 +605,13 @@ export function Workspace() {
   const nav = (
     <>
       <div className="nav-label">Workspace</div>
-      {sections.map((s) => (
+      {sections.filter((s) => s.name === "Overview").map((s) => (
+        <button className={"nav-item " + (s.name === section ? "active" : "")} key={s.name} onClick={() => navigate(s.name)} aria-current={s.name === section ? "page" : undefined}>
+          <s.icon size={19} />{s.name}
+        </button>
+      ))}
+      <div className="nav-label">Quality management</div>
+      {sections.filter((s) => ["Test runs", "Test library", "Defects", "Reports"].includes(s.name)).map((s) => (
         <button
           className={"nav-item " + (s.name === section ? "active" : "")}
           key={s.name}
@@ -629,7 +635,14 @@ export function Workspace() {
             )}
         </button>
       ))}
+      <div className="nav-label">Intelligence</div>
+      {sections.filter((s) => s.name === "Project memory").map((s) => (
+        <button className={"nav-item " + (s.name === section ? "active" : "")} key={s.name} onClick={() => navigate(s.name)} aria-current={s.name === section ? "page" : undefined}>
+          <s.icon size={19} />{s.name}
+        </button>
+      ))}
       <div className="nav-base">
+        <div className="nav-label">Infrastructure</div>
         <button
           className={"nav-item " + (section === "Settings" ? "active" : "")}
           onClick={() => navigate("Settings")}
