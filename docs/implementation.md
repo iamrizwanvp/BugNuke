@@ -418,3 +418,7 @@ Added `backend/mcp_bridge.py`, a reusable fail-closed bridge contract for MCP to
 ### Persistent AI policies · 10 December 2026
 
 Added migration `0013_ai_agent_policies` and project-scoped policy endpoints. BUGNUKE and ARTEMIS can now have separate immutable policy revisions referencing provider configurations, fallback configuration IDs, allowed tools, data-sharing mode and hard monthly budget units. A policy cannot reference a provider from another project. Provider adapters, usage reconciliation and UI settings remain pending.
+
+### Provider adapter contract slice · 10 December 2026
+
+Added `backend/provider_adapters.py`, a normalized HTTP adapter boundary for Gemini, OpenAI-compatible providers, Anthropic Claude and local/custom endpoints. The adapter shapes provider-specific request envelopes and normalizes response text while keeping the credential outside the prompt and returned payload. Network transport is injected for deterministic tests; live provider calls and persistent usage reconciliation remain configuration-gated.
