@@ -422,3 +422,7 @@ Added migration `0013_ai_agent_policies` and project-scoped policy endpoints. BU
 ### Provider adapter contract slice · 10 December 2026
 
 Added `backend/provider_adapters.py`, a normalized HTTP adapter boundary for Gemini, OpenAI-compatible providers, Anthropic Claude and local/custom endpoints. The adapter shapes provider-specific request envelopes and normalizes response text while keeping the credential outside the prompt and returned payload. Network transport is injected for deterministic tests; live provider calls and persistent usage reconciliation remain configuration-gated.
+
+### Gemini capability check and usage recording · 10 December 2026
+
+The provider connection-test endpoint now performs a bounded Gemini model-list request using the encrypted credential only in memory, detects whether the configured model is present, and returns safe capability metadata without returning the key. Unsupported providers remain explicitly untested. `backend/ai_usage.py` records project-scoped input/output units and estimated cost without storing prompts or credentials, and provides scoped totals for budget reconciliation.

@@ -6,6 +6,8 @@ from .identity_views import endpoint, project_transaction
 from .models import AIProviderConfig, AIUsageEvent, AIAgentPolicy
 from backend.secrets import cipher
 from backend.errors import HTTPException
+from urllib.request import Request, urlopen
+import json
 
 class ProviderInput(BaseModel):
     id: str | None = None
@@ -50,8 +52,21 @@ def connection_test(request, response, user, principal, data, project_id, config
         row = AIProviderConfig.objects.filter(project_id=scoped, id=config_id).order_by("-revision").first()
         if not row:
             raise HTTPException(404, "AI provider configuration unavailable.")
-        # Real network adapters are intentionally added in the provider-adapter phase.
-        return {"status": "not_tested", "provider": row.provider, "model": row.model, "message": "Provider adapter not installed; no external request was made."}
+        if row.credential is None:
+            return {"status": "not_tested", "provider": row.provider, "model": row.model, "message": "No provider credential is configured."}
+        if row.provider != "gemini":
+            return {"status": "not_tested", "provider": row.provider, "model": row.model, "message": "This provider adapter is not installed yet."}
+        try:
+            key = cipher().decrypt(bytes(row.credential)).decode()
+            url = (row.definition.get("endpoint") or "https://generativelanguage.googleapis.com/v1beta") + "/models?key=" + key
+            with urlopen(Request(url, method="GET"), timeout=10) as result:
+                payload = json.loads(result.read())
+            models = payload.get("models", []) if isinstance(payload, dict) else []
+            match = next((item for item in models if item.get("name", "").endswith(row.model)), None)
+            capabilities = sorted({cap for cap in (match or {}).get("supportedGenerationMethods", [])})
+            return {"status": "passed", "provider": row.provider, "model": row.model, "model_found": match is not None, "capabilities": capabilities, "message": "Gemini responded successfully."}
+        except Exception:
+            return {"status": "failed", "provider": row.provider, "model": row.model, "message": "Gemini connection or model capability check failed."}
 
 @endpoint(["GET"], project=True)
 def policies(request, response, user, principal, data, project_id):
