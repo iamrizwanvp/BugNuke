@@ -60,6 +60,7 @@ import type { CatalogItem } from "../lib/catalog";
 import { Memory } from "./Memory";
 import { RunTools, type RetestPreview, type Defect } from "./RunTools";
 import { Defects } from "./Defects";
+import { Onboarding } from "./Onboarding";
 const engineInfo = {
   "Web UI": { icon: Monitor, tool: "Playwright", shade: "blue" },
   "Mobile App": { icon: Smartphone, tool: "Appium", shade: "orchid" },
@@ -410,6 +411,7 @@ export function Workspace() {
     [manual, setManual] = useState<Run[]>([]),
     [motion, setMotion] = useState(true),
     [notice, setNotice] = useState("");
+  const [onboarding, setOnboarding] = useState(false);
   useEffect(() => {
     let active = true;
     try {
@@ -437,6 +439,8 @@ export function Workspace() {
             setBusinessCases(data.cases);
             setManual(data.runs);
             setMode("live");
+            const setup = await request<{ name: string; revision: number; base_url: string }[]>("/projects/" + chosen + "/environments").catch(() => []);
+            try { setOnboarding(localStorage.getItem("bugnuke:onboarding:" + chosen) !== "complete" && setup.length === 0); } catch { setOnboarding(setup.length === 0); }
           }
         })
         .catch((error) => {
@@ -502,6 +506,8 @@ export function Workspace() {
       setBusinessCases(data.cases);
       setManual(data.runs);
       setMode("live");
+      const setup = await request<{ name: string; revision: number; base_url: string }[]>("/projects/" + id + "/environments").catch(() => []);
+      try { setOnboarding(localStorage.getItem("bugnuke:onboarding:" + id) !== "complete" && setup.length === 0); } catch { setOnboarding(setup.length === 0); }
     } catch (e) {
       setMode(e instanceof ApiError && e.status === 401 ? "auth" : "offline");
     }
@@ -605,6 +611,7 @@ export function Workspace() {
         </section>
       </main>
     );
+  if (live && onboarding && session) return <Onboarding session={session} projectId={projectId} done={() => { setOnboarding(false); try { localStorage.setItem("bugnuke:onboarding:" + projectId, "complete"); } catch {} setSection("Test library"); }} />;
   const nav = (
     <>
       <div className="nav-label">Workspace</div>
