@@ -68,14 +68,17 @@ const engineInfo = {
 };
 const sections = [
   { name: "Overview", icon: LayoutGrid },
-  { name: "Test runs", icon: Activity },
   { name: "Test library", icon: Layers3 },
   { name: "Project catalog", icon: Box },
-  { name: "Project memory", icon: Orbit },
+  { name: "Test runs", icon: Activity },
   { name: "Defects", icon: Bug },
   { name: "Reports", icon: FileText },
+  { name: "Project memory", icon: Orbit },
 ] as const;
 type Section = (typeof sections)[number]["name"] | "Settings";
+const sectionLabel = (name: Section) =>
+  name === "Test library" ? "Test repository" :
+  name === "Test runs" ? "Execution center" : name;
 type Sheet =
   | { type: "run"; run: Run }
   | {
@@ -607,11 +610,11 @@ export function Workspace() {
       <div className="nav-label">Workspace</div>
       {sections.filter((s) => s.name === "Overview").map((s) => (
         <button className={"nav-item " + (s.name === section ? "active" : "")} key={s.name} onClick={() => navigate(s.name)} aria-current={s.name === section ? "page" : undefined}>
-          <s.icon size={19} />{s.name}
+          <s.icon size={19} />{sectionLabel(s.name)}
         </button>
       ))}
       <div className="nav-label">Quality management</div>
-      {sections.filter((s) => ["Test runs", "Test library", "Defects", "Reports"].includes(s.name)).map((s) => (
+      {sections.filter((s) => ["Test runs", "Test library", "Project catalog", "Defects", "Reports"].includes(s.name)).map((s) => (
         <button
           className={"nav-item " + (s.name === section ? "active" : "")}
           key={s.name}
@@ -619,7 +622,7 @@ export function Workspace() {
           aria-current={s.name === section ? "page" : undefined}
         >
           <s.icon size={19} />
-          {s.name}
+          {sectionLabel(s.name)}
           {s.name === "Defects" &&
             (live
               ? defects.filter((d) => !["closed", "rejected"].includes(d.state))
@@ -638,7 +641,7 @@ export function Workspace() {
       <div className="nav-label">Intelligence</div>
       {sections.filter((s) => s.name === "Project memory").map((s) => (
         <button className={"nav-item " + (s.name === section ? "active" : "")} key={s.name} onClick={() => navigate(s.name)} aria-current={s.name === section ? "page" : undefined}>
-          <s.icon size={19} />{s.name}
+          <s.icon size={19} />{sectionLabel(s.name)}
         </button>
       ))}
       <div className="nav-base">
@@ -681,37 +684,34 @@ export function Workspace() {
       </div>
     </>
   );
-  const title = section === "Overview" ? "Workspace overview" : section;
+  const title = section === "Overview" ? `Good morning, ${session?.user.name.split(" ")[0] ?? "QA team"}` : sectionLabel(section);
   return (
     <div className={"app " + (!motion ? "still" : "")}>
       <a className="skip" href="#main">
         Skip to content
       </a>
+      <div className="demo-titlebar" aria-label="BugNuke workspace window">
+        <span className="window-dots" aria-hidden="true"><i/><i/><i/></span>
+        <strong>BUGNUKE</strong>
+        <span className="window-caption">Quality workspace</span>
+        <span className="window-state">{live ? "Live workspace" : "Demo workspace"}</span>
+      </div>
+      <div className="shell">
+        <aside className="sidebar">
+          <div className="side-brand"><span className="side-brand-mark">B</span><span><b>BUGNUKE</b><small>QUALITY COMMAND CENTER</small></span></div>
+          <div className="workspace-switch"><span className="workspace-mark">{selected?.name?.slice(0,1).toUpperCase() ?? "E"}</span><span><b>{selected?.name ?? "ERP workspace"}</b><small>{selected?.organization ?? "Local demo"}</small></span></div>
+          {nav}
+        </aside>
+        {menu && <nav className="mobile-nav">{nav}</nav>}
+        <main id="main">
       <header className="topbar">
-        <div className="brand">
-          <div className="brand-icon">
-            <Orbit size={25} />
-          </div>
-          BugNuke
+        <div className="top-breadcrumb">
+          <span>{selected?.organization ?? "Workspace"}</span><ChevronRight size={13}/><b>{sectionLabel(section)}</b>
         </div>
-        <span className="top-separator" />
         <div className="project">
-          <Box size={16} />{" "}
-          {session ? (
-            <select
-              aria-label="Project"
-              value={projectId}
-              onChange={(e) => void openProject(e.target.value)}
-            >
-              {session.projects.map((p) => (
-                <option key={p.id} value={p.id}>
-                  {p.organization} · {p.name}
-                </option>
-              ))}
-            </select>
-          ) : (
-            "ERP workspace"
-          )}
+          {session && <select aria-label="Project" value={projectId} onChange={(e) => void openProject(e.target.value)}>
+            {session.projects.map((p) => <option key={p.id} value={p.id}>{p.name}</option>)}
+          </select>}
         </div>
         <div className="top-actions">
           <button
@@ -724,7 +724,7 @@ export function Workspace() {
           >
             <Search size={16} />
             <span>Search runs</span>
-            <kbd>⌘ K</kbd>
+            <kbd>âŒ˜ K</kbd>
           </button>
           <div className="env">
             <i />
@@ -748,18 +748,16 @@ export function Workspace() {
           </button>
         </div>
       </header>
-      <div className="shell">
-        <aside className="sidebar">{nav}</aside>
-        {menu && <nav className="mobile-nav">{nav}</nav>}
-        <main id="main">
+
           <div className="page-heading">
             <div>
               <div className="crumb">
                 Workspace <ChevronRight size={12} /> {section}
               </div>
               <h1>{title}</h1>
+              {section === "Overview" && <p className="heading-subtitle">Here’s what’s happening across your quality workspace today.</p>}
             </div>
-            <button
+            {(section === "Overview" || section === "Test runs" || section === "Test library") && <button
               className="primary"
               disabled={!canWrite}
               onClick={() => {
@@ -776,105 +774,51 @@ export function Workspace() {
             >
               <Plus size={16} />
               {section === "Test library" ? "Create case" : "New run"}
-            </button>
+            </button>}
           </div>
           {section === "Overview" && (
-            <>
-              <div className="upper-grid">
-                <section className="hero">
-                  <Sculpture />
-                  <div className="hero-content">
-                    <div className="hero-label">
-                      <Activity size={17} />
-                      Release health
-                    </div>
-                    <div className="hero-value">
-                      {rate}
-                      <span>%</span>
-                    </div>
-                    <div className="hero-caption">Checks passing</div>
-                    <div className="hero-foot">
-                      <span className="build-pill">
-                        <Layers3 size={13} />
-                        {live ? build : "Build " + build}
-                      </span>
-                      <span>
-                        {passed} of {checks.length} checks
-                      </span>
-                    </div>
-                  </div>
+            <div className="command-overview">
+              <div className="project-strip">
+                <span className="strip-mark">{selected?.name?.slice(0,1).toUpperCase() ?? "E"}</span>
+                <span><b>{selected?.name ?? "ERP workspace"}</b><small>{selected?.organization ?? "Local demo"} / {env}</small></span>
+                <span className="strip-state">{live ? "Workspace connected" : "Demo data"}</span>
+                <button className="secondary" onClick={() => navigate("Settings")}>Manage project <ChevronRight size={14}/></button>
+              </div>
+              <div className="overview-stats">
+                <div className="panel stat-card"><span>Total test cases <Layers3 size={17}/></span><strong>{businessCases.length}</strong><small>{businessCases.filter(c => c.approved).length} approved</small></div>
+                <div className="panel stat-card"><span>Execution pass rate <CheckCircle2 size={17}/></span><strong>{rate}{checks.length ? "%" : ""}</strong><small>{passed} of {checks.length} checks passed</small></div>
+                <div className="panel stat-card"><span>Open defects <Bug size={17}/></span><strong>{live ? defects.filter(d => !["closed", "rejected"].includes(d.state)).length : failures.length}</strong><small>Need review or verification</small></div>
+                <div className="panel stat-card"><span>Recorded runs <Activity size={17}/></span><strong>{runs.length}</strong><small>{env} environment</small></div>
+              </div>
+              <div className="overview-middle">
+                <section className="panel activity-chart">
+                  <div className="panel-title"><div><h2>Execution health</h2><small>Latest recorded test results</small></div></div>
+                  {runs.length ? <div className="result-bars" role="img" aria-label={`${runs.slice(0, 14).filter(isPassing).length} passed of ${Math.min(runs.length,14)} latest runs`}>
+                    {runs.slice(0, 14).reverse().map(r => <span key={r.id} className={isPassing(r) ? "bar-pass" : "bar-fail"} title={`${r.name}: ${isPassing(r) ? "passed" : "failed"}`}/>)}
+                  </div> : <p className="empty">Record a test run to see execution health.</p>}
+                  <div className="chart-legend"><span><i className="legend-pass"/>Passed</span><span><i className="legend-fail"/>Needs attention</span></div>
                 </section>
-                <section className="panel modules">
-                  <div className="panel-title">
-                    <h2>Testing modules</h2>
-                    <span className="panel-icon">
-                      <LayoutGrid size={17} />
-                    </span>
+                <section className="panel workflow-card">
+                  <div className="panel-title"><div><h2>Your QA workflow</h2><small>Project progress at a glance</small></div></div>
+                  <div className="workflow-steps">
+                    <button onClick={() => navigate("Settings")}><span className="step-dot">1</span>Setup<small>{selected ? "Ready" : "Review"}</small></button>
+                    <button onClick={() => navigate("Test library")}><span className="step-dot">2</span>Plan<small>{businessCases.length} cases</small></button>
+                    <button onClick={() => navigate("Test runs")}><span className="step-dot">3</span>Execute<small>{runs.length} runs</small></button>
+                    <button onClick={() => navigate("Defects")}><span className="step-dot">4</span>Review<small>{live ? defects.length : failures.length} defects</small></button>
+                    <button onClick={() => navigate("Reports")}><span className="step-dot">5</span>Report<small>View results</small></button>
                   </div>
-                  {engines.map((m) => (
-                    <button
-                      className="module-row"
-                      key={m}
-                      onClick={() => {
-                        navigate("Test library");
-                        setModule(m);
-                      }}
-                    >
-                      <EngineIcon engine={m} />
-                      <span>
-                        <b>{m}</b>
-                        <small>{engineInfo[m].tool}</small>
-                      </span>
-                      <ChevronRight size={16} />
-                    </button>
-                  ))}
                 </section>
               </div>
-              <div className="lower-grid">
-                <section className="panel recent">
-                  <div className="panel-title">
-                    <h2>Recent runs</h2>
-                    <button
-                      className="text-link"
-                      onClick={() => navigate("Test runs")}
-                    >
-                      View all <ChevronRight size={14} />
-                    </button>
-                  </div>
-                  <RunRows runs={runs.slice(0, 4)} open={open} />
-                </section>
-                <section className="panel attention">
-                  <div className="panel-title">
-                    <h2>Needs attention</h2>
-                    <span className="count">{failures.length}</span>
-                  </div>
-                  {failures.slice(0, 3).map((r) => (
-                    <button
-                      className="issue"
-                      key={r.id}
-                      onClick={() => open(r)}
-                    >
-                      <span className="issue-dot" />
-                      <span>
-                        <b>{r.name}</b>
-                        <small>{r.checks.find((c) => !c.passed)?.name}</small>
-                      </span>
-                      <ChevronRight size={15} />
-                    </button>
-                  ))}
-                  {!failures.length && (
-                    <p className="empty">
-                      {runs.length
-                        ? "All recorded checks passed."
-                        : "No checks recorded yet."}
-                    </p>
-                  )}
-                </section>
+              <div className="overview-bottom">
+                <section className="panel recent"><div className="panel-title"><div><h2>Recent test activity</h2><small>Latest test executions across your project</small></div><button className="text-link" onClick={() => navigate("Test runs")}>View all <ChevronRight size={14}/></button></div><RunRows runs={runs.slice(0, 5)} open={open}/></section>
+                <section className="panel modules"><div className="panel-title"><div><h2>Testing modules</h2><small>Choose a platform to inspect cases</small></div></div>{engines.map(m => <button className="module-row" key={m} onClick={() => {navigate("Test library");setModule(m)}}><EngineIcon engine={m}/><span><b>{m}</b><small>{engineInfo[m].tool}</small></span><ChevronRight size={16}/></button>)}</section>
               </div>
-            </>
+            </div>
           )}
           {(section === "Test runs" || section === "Test library") && (
             <section className="panel full">
+              {section === "Test runs" && <div className="execution-engines">{engines.map(m => <button key={m} onClick={() => setModule(m)} aria-pressed={module === m}><EngineIcon engine={m}/><span><b>{m}</b><small>{engineInfo[m].tool}</small></span></button>)}</div>}
+              {section === "Test runs" && <div className="panel-title execution-title"><div><h2>Recent executions</h2><small>Recorded results remain linked to their case revision</small></div></div>}
               <div className="tabs" aria-label="Filter by module">
                 {(["All", ...engines] as const).map((m) => (
                   <button
@@ -894,7 +838,8 @@ export function Workspace() {
                   open={open}
                 />
               ) : (
-                <div className="library">
+                <div className="library repository-list">
+                  {live && businessCases.length > 0 && <div className="repository-head"><span>Test ID</span><span>Engine</span><span>Scenario and review</span><span>Open</span></div>}
                   {live &&
                     !businessCases.some(
                       (c) => module === "All" || module === c.engine,
@@ -923,6 +868,7 @@ export function Workspace() {
                           )
                         }
                       >
+                        <span className="case-id">{c.id.slice(0, 8)}</span>
                         <EngineIcon engine={c.engine} />
                         <span>
                           <b>{c.title}</b>
@@ -996,11 +942,14 @@ export function Workspace() {
             ))}
           {section === "Reports" && (
             <section className="panel full">
-              <h2>Release report · {build}</h2>
-              <p className="hint">
-                {env} · {runs.length} runs · {passed} of {checks.length} checks
-                passed
-              </p>
+              <div className="report-heading"><div><h2>{selected?.name ?? "ERP workspace"} · QA health report</h2><p className="hint">{env} · {runs.length} recorded runs · {build}</p></div></div>
+              <div className="report-stats">
+                <div><small>Execution pass rate</small><strong>{rate}{checks.length ? "%" : ""}</strong><span>{passed} of {checks.length} checks passed</span></div>
+                <div><small>Approved test cases</small><strong>{businessCases.filter(c => c.approved).length}</strong><span>of {businessCases.length} cases</span></div>
+                <div><small>Open defects</small><strong>{live ? defects.filter(d => !["closed", "rejected"].includes(d.state)).length : failures.length}</strong><span>Require review</span></div>
+                <div><small>Recorded runs</small><strong>{runs.length}</strong><span>{env} environment</span></div>
+              </div>
+              <h2 className="report-section-title">Results by testing module</h2>
               {engines.map((m) => {
                 const group = runs.filter((r) => r.engine === m);
                 return (
@@ -1022,7 +971,7 @@ export function Workspace() {
                       [
                         JSON.stringify(
                           {
-                            project: "ERP",
+                            project: selected?.name ?? "ERP workspace",
                             environment: env,
                             build,
                             generatedAt: new Date().toISOString(),
