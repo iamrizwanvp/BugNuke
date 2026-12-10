@@ -434,3 +434,7 @@ The orchestrator now records normalized usage after each successful completion t
 ### AI settings and authenticated usage · 10 December 2026
 
 Added authenticated project APIs for usage totals and a provider/policy settings surface. Maintainers can enter a provider, model, endpoint, capability declaration and credential; the UI displays credential presence only and supports a safe connection test. Project usage totals are read through the existing project authorization boundary. Provider-specific policy editing and live adapter wiring remain limited to the configured adapters.
+
+### MCP function-calling runtime · 10 December 2026
+
+Provider adapters now normalize OpenAI-compatible and Gemini function calls, Anthropic tool-use responses and Gemini function-call responses into one tool-call shape. `backend/ai_mcp_runtime.py` executes those calls only through the MCP bridge, preserving allowlists, approval gates and result limits. The runtime test proves a provider function call reaches an approved mock MCP tool; no ARTEMIS server is connected yet.

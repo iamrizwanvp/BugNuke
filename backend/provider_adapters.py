@@ -54,7 +54,7 @@ class HTTPProviderAdapter:
         except Exception as error:
             raise ProviderAdapterError("Provider request failed.") from error
         text = self._text(raw)
-        return AIResponse(provider=self.config.provider, model=self.config.model, text=text, request_id=str(raw.get("id", uuid4())), input_units=request.estimated_input_units, output_units=min(request.estimated_output_units, self.config.max_output_tokens))
+        return AIResponse(provider=self.config.provider, model=self.config.model, text=text, tool_calls=tuple(self._tool_calls(raw)), request_id=str(raw.get("id", uuid4())), input_units=request.estimated_input_units, output_units=min(request.estimated_output_units, self.config.max_output_tokens))
 
     def _text(self, response: dict[str, Any]) -> str:
         if self.config.provider == ProviderKind.GEMINI:
@@ -62,6 +62,17 @@ class HTTPProviderAdapter:
         if self.config.provider == ProviderKind.ANTHROPIC:
             return str(response.get("content", [{}])[0].get("text", ""))
         return str(response.get("choices", [{}])[0].get("message", {}).get("content", ""))
+
+    def _tool_calls(self, response: dict[str, Any]) -> list[dict[str, Any]]:
+        if self.config.provider == ProviderKind.GEMINI:
+            calls = []
+            for part in response.get("candidates", [{}])[0].get("content", {}).get("parts", []):
+                if "functionCall" in part:
+                    calls.append({"name": part["functionCall"].get("name", ""), "arguments": part["functionCall"].get("args", {})})
+            return calls
+        if self.config.provider == ProviderKind.ANTHROPIC:
+            return [{"name": item.get("name", ""), "arguments": item.get("input", {})} for item in response.get("content", []) if item.get("type") == "tool_use"]
+        return [{"name": item.get("function", {}).get("name", ""), "arguments": json.loads(item.get("function", {}).get("arguments", "{}"))} for item in response.get("choices", [{}])[0].get("message", {}).get("tool_calls", [])]
 
 
 def adapter_for(config: ModelConfig, endpoint: str, credential: str, transport: Transport) -> HTTPProviderAdapter:
