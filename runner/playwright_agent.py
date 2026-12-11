@@ -15,7 +15,7 @@ def validate_target(url: str, allowed_hosts: list[str]) -> None:
     if parsed.scheme not in {"http", "https"} or not parsed.hostname or parsed.hostname not in allowed_hosts:
         raise ValueError("Browser target is outside the configured host allowlist.")
 
-def run_visible(url: str, allowed_hosts: list[str], artifact_dir: str, *, steps: list[dict] | None = None) -> dict:
+def run_visible(url: str, allowed_hosts: list[str], artifact_dir: str, *, steps: list[dict] | None = None, role_alias: str | None = None, credential_injector=None) -> dict:
     validate_target(url, allowed_hosts)
     try:
         from playwright.sync_api import sync_playwright
@@ -25,6 +25,8 @@ def run_visible(url: str, allowed_hosts: list[str], artifact_dir: str, *, steps:
     observations = []
     with sync_playwright() as playwright:
         browser = playwright.chromium.launch(headless=False); context = browser.new_context(); context.tracing.start(screenshots=True, snapshots=True, sources=False); page = context.new_page()
+        if role_alias and credential_injector:
+            credential_injector(context, role_alias)
         page.goto(url, wait_until="domcontentloaded"); page.screenshot(path=str(destination / "step-001.png"), full_page=True); observations.append({"step": 1, "action": "navigate", "url": page.url, "title": page.title()})
         for index, step in enumerate(steps or [], start=2):
             action, locator = step.get("action"), step.get("locator")

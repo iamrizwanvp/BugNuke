@@ -19,7 +19,7 @@ class Submit(Input):
     runner_id: UUID
     environment: Literal["QA", "Staging", "Sandbox"]
     build: str = Field(min_length=1, max_length=160, pattern=r"\S")
-    adapter: Literal["fixture_noop"]
+    adapter: Literal["fixture_noop", "playwright"]
 
 
 class OutboxAck(Input):
@@ -74,9 +74,9 @@ def submit(
         case_references(conn, case)
         runner = conn.execute(
             text(
-                "SELECT 1 FROM runner WHERE id=:id AND revoked_at IS NULL AND credential_expires_at>now() AND capabilities ? 'fixture_noop' FOR SHARE"
+                "SELECT 1 FROM runner WHERE id=:id AND revoked_at IS NULL AND credential_expires_at>now() AND capabilities ? :capability FOR SHARE"
             ),
-            {"id": data.runner_id},
+            {"id": data.runner_id, "capability": data.adapter if data.adapter == "playwright" else "fixture_noop"},
         ).first()
         if not runner:
             raise HTTPException(
@@ -174,9 +174,10 @@ def retry(project_id: UUID, job_id: UUID, data: Retry, principal):
         if conn.execute(text("SELECT 1 FROM execution_job WHERE retry_of=:id"), {"id": data.job_id}).first():
             raise HTTPException(409, "This job already has a retry generation.")
         runner_id = prior.manifest["request"]["runner_id"]
+        capability = prior.manifest["request"].get("adapter", "fixture_noop")
         if not conn.execute(text("""SELECT 1 FROM runner WHERE id=:id AND revoked_at IS NULL
-                                 AND credential_expires_at>now() AND capabilities ? 'fixture_noop'"""),
-                            {"id": runner_id}).first():
+                                 AND credential_expires_at>now() AND capabilities ? :capability"""),
+                            {"id": runner_id, "capability": capability}).first():
             raise HTTPException(409, "The original runner is no longer eligible for a retry.")
         new_id = job_id
         generation = prior.generation + 1

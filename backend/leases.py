@@ -31,7 +31,7 @@ class Lease(Input):
 class Complete(Lease):
     final_sequence: int = Field(default=0, ge=0, le=10000)
     outcome: Literal["passed", "failed"]
-    classification: Literal["fixture_noop"]
+    classification: Literal["fixture_noop", "playwright"]
 
 
 def expire(conn, runner_id):
