@@ -4,7 +4,7 @@ from uuid import UUID, uuid4
 from backend.api_executor import execute_http, APIExecutionError
 from backend.storage import data_root
 from backend.errors import HTTPException
-from .identity_views import endpoint, project_transaction
+from .django_app.identity_views import endpoint, project_transaction
 
 def _root(project_id):
     path = data_root / "api-results" / str(project_id)
