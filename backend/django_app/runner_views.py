@@ -2,7 +2,7 @@
 
 from . import runner_management
 from django.urls import path
-from backend import execution, leases, runners
+from backend import execution, leases, runners, runner_artifacts
 from .identity_views import endpoint
 
 urlpatterns = []
@@ -33,6 +33,9 @@ route("runners/<uuid:runner_id>/claims", "POST", leases.claim, leases.Claim, run
 route("runners/<uuid:runner_id>/jobs/<uuid:job_id>/renew", "POST", leases.renew, leases.Lease, runner=True)
 route("runners/<uuid:runner_id>/jobs/<uuid:job_id>/complete", "POST", leases.complete, leases.Complete, runner=True)
 route("runners/<uuid:runner_id>/jobs/<uuid:job_id>/events", "POST", leases.event, leases.Event, runner=True)
+route("runners/<uuid:runner_id>/artifacts/<uuid:session_id>", "POST", runner_artifacts.start, runner=True)
+route("runners/<uuid:runner_id>/artifacts/<uuid:session_id>/chunks", "PUT", runner_artifacts.chunk, runner=True)
+route("runners/<uuid:runner_id>/artifacts/<uuid:session_id>/complete", "POST", runner_artifacts.finish, runner=True)
 route("execution/jobs", "GET", execution.jobs)
 route("execution/jobs/<uuid:job_id>", "PUT", execution.submit, execution.Submit, status=202)
 route("execution/jobs/<uuid:job_id>/cancel", "POST", execution.cancel)
