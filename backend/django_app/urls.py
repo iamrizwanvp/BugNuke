@@ -114,6 +114,12 @@ urlpatterns += [
     path("api/v1/projects/<uuid:project_id>/ai/usage", ai_views.usage),
 ]
 
+from . import api_asset_views
+urlpatterns += [
+    path("api/v1/projects/<uuid:project_id>/api-assets", api_asset_views.assets),
+    path("api/v1/projects/<uuid:project_id>/api-assets/import", api_asset_views.import_asset),
+]
+
 from django.views.static import serve
 from django.urls import re_path
 
