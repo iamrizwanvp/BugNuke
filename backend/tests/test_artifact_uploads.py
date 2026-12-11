@@ -29,3 +29,15 @@ def test_wrong_offset_and_checksum_do_not_publish_partial_blob():
         with pytest.raises(artifact_uploads.UploadError):
             artifact_uploads.finalize(project, session)
         assert not (Path(root) / "artifacts").exists()
+
+def test_publish_failure_leaves_no_partial_artifact():
+    payload = b"atomic-data"
+    project, session = uuid4(), uuid4()
+    with TemporaryDirectory() as root, patch.object(artifact_uploads, "data_root", Path(root)), patch.object(storage, "data_root", Path(root)):
+        digest = hashlib.sha256(payload).hexdigest()
+        artifact_uploads.begin(project, session, size=len(payload), digest=digest, mime="application/octet-stream")
+        artifact_uploads.append(project, session, offset=0, chunk=payload)
+        with patch.object(artifact_uploads, "write_blob", side_effect=OSError("disk full")):
+            with pytest.raises(OSError):
+                artifact_uploads.finalize(project, session)
+        assert not (Path(root) / "artifacts").exists()

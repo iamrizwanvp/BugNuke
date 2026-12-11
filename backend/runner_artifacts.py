@@ -36,7 +36,9 @@ def chunk(project_id: UUID, runner_id: UUID, session_id: UUID, request):
     try:
         with runner_transaction(project_id, runner_id, request):
             return append(project_id, session_id, offset=offset, chunk=body)
-    except UploadError as error:
+    except (UploadError, OSError) as error:
+        if isinstance(error, OSError):
+            raise HTTPException(503, "Artifact storage unavailable; retry the upload.") from None
         raise HTTPException(409, str(error)) from None
 
 def download(project_id: UUID, session_id: UUID, principal):
@@ -55,5 +57,7 @@ def finish(project_id: UUID, runner_id: UUID, session_id: UUID, request):
     try:
         with runner_transaction(project_id, runner_id, request):
             return finalize(project_id, session_id)
+    except OSError:
+        raise HTTPException(503, "Artifact storage unavailable; retry the upload.") from None
     except UploadError as error:
         raise HTTPException(409, str(error)) from None
