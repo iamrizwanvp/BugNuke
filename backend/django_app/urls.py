@@ -119,7 +119,7 @@ urlpatterns += [
     path("api/v1/projects/<uuid:project_id>/api-assets", api_asset_views.assets),
     path("api/v1/projects/<uuid:project_id>/api-assets/import", api_asset_views.import_asset),
 ]
-from . import api_run_views
+from backend import api_run_views
 urlpatterns += [
     path("api/v1/projects/<uuid:project_id>/api-runs", api_run_views.results),
     path("api/v1/projects/<uuid:project_id>/api-runs/execute", api_run_views.execute),
