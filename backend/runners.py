@@ -40,7 +40,7 @@ class Hello(Input):
     protocol: Literal[1]
     platform: Literal["linux", "windows"]
     capabilities: list[Literal["fixture_noop", "playwright"]] = Field(
-        default_factory=list, max_length=1
+        default_factory=list, max_length=2
     )
 
 

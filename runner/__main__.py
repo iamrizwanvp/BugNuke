@@ -13,6 +13,13 @@ from urllib.request import Request, build_opener, HTTPRedirectHandler
 from urllib.error import HTTPError, URLError
 from uuid import UUID, uuid4
 
+def _playwright_available():
+    try:
+        from .playwright_agent import discover
+        return discover()["playwright_installed"]
+    except Exception:
+        return False
+
 
 class NoRedirect(HTTPRedirectHandler):
     def redirect_request(self, req, fp, code, msg, headers, newurl):
@@ -69,8 +76,8 @@ def private_directory(folder):
     info = folder.lstat()
     if (
         not stat.S_ISDIR(info.st_mode)
-        or info.st_uid != os.getuid()
-        or stat.S_IMODE(info.st_mode) != 0o700
+        or (os.name != "nt" and info.st_uid != os.getuid())
+        or (os.name != "nt" and stat.S_IMODE(info.st_mode) != 0o700)
     ):
         raise ValueError(
             "Runner state directory must be owned by you and have mode 0700."
@@ -102,8 +109,8 @@ def load_config(folder):
         info = os.fstat(file.fileno())
         if (
             not stat.S_ISREG(info.st_mode)
-            or info.st_uid != os.getuid()
-            or stat.S_IMODE(info.st_mode) != 0o600
+            or (os.name != "nt" and info.st_uid != os.getuid())
+            or (os.name != "nt" and stat.S_IMODE(info.st_mode) != 0o600)
         ):
             raise ValueError("Runner identity must be owned by you and have mode 0600.")
         data = json.load(file)
@@ -167,7 +174,7 @@ def main():
         response = call(
             data["server"],
             f'/api/v1/projects/{data["project"]}/runners/{data["runner_id"]}/hello',
-            {"protocol": 1, "platform": runner_platform, "capabilities": ["fixture_noop"]},
+            {"protocol": 1, "platform": runner_platform, "capabilities": ["fixture_noop", "playwright"] if _playwright_available() else ["fixture_noop"]},
             data["credential"],
         )
         print(
