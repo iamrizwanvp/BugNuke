@@ -3,6 +3,7 @@ from __future__ import annotations
 import importlib.util
 import platform
 import shutil
+from pathlib import Path
 
 def discover() -> dict:
     installed = importlib.util.find_spec("playwright") is not None
@@ -13,3 +14,24 @@ def validate_target(url: str, allowed_hosts: list[str]) -> None:
     parsed = urlparse(url)
     if parsed.scheme not in {"http", "https"} or not parsed.hostname or parsed.hostname not in allowed_hosts:
         raise ValueError("Browser target is outside the configured host allowlist.")
+
+def run_visible(url: str, allowed_hosts: list[str], artifact_dir: str, *, steps: list[dict] | None = None) -> dict:
+    validate_target(url, allowed_hosts)
+    try:
+        from playwright.sync_api import sync_playwright
+    except ImportError as error:
+        raise RuntimeError("Playwright is not installed on this local runner.") from error
+    destination = Path(artifact_dir); destination.mkdir(parents=True, exist_ok=True)
+    observations = []
+    with sync_playwright() as playwright:
+        browser = playwright.chromium.launch(headless=False); context = browser.new_context(); context.tracing.start(screenshots=True, snapshots=True, sources=False); page = context.new_page()
+        page.goto(url, wait_until="domcontentloaded"); page.screenshot(path=str(destination / "step-001.png"), full_page=True); observations.append({"step": 1, "action": "navigate", "url": page.url, "title": page.title()})
+        for index, step in enumerate(steps or [], start=2):
+            action, locator = step.get("action"), step.get("locator")
+            if action == "click": page.locator(locator).click()
+            elif action == "fill": page.locator(locator).fill(str(step.get("value", "")))
+            elif action == "assert_text" and str(step.get("value", "")) not in page.locator(locator).inner_text(): raise AssertionError("Browser text assertion failed.")
+            elif action not in {"click", "fill", "assert_text"}: raise ValueError("Unsupported browser action.")
+            page.screenshot(path=str(destination / f"step-{index:03d}.png"), full_page=True); observations.append({"step": index, "action": action, "url": page.url})
+        context.tracing.stop(path=str(destination / "trace.zip")); browser.close()
+    return {"status": "passed", "observations": observations, "artifacts": [path.name for path in destination.iterdir()]}
