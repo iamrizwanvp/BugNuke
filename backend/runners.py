@@ -26,7 +26,7 @@ class Pair(Input):
     instance_id: UUID
     name: str = Field(min_length=1, max_length=160)
     protocol: Literal[1]
-    platform: Literal["linux"]
+    platform: Literal["linux", "windows"]
 
     @field_validator("name")
     @classmethod
@@ -38,8 +38,8 @@ class Pair(Input):
 
 class Hello(Input):
     protocol: Literal[1]
-    platform: Literal["linux"]
-    capabilities: list[Literal["fixture_noop"]] = Field(
+    platform: Literal["linux", "windows"]
+    capabilities: list[Literal["fixture_noop", "playwright"]] = Field(
         default_factory=list, max_length=1
     )
 

@@ -128,8 +128,9 @@ def main():
     sub.add_parser("hello")
     sub.add_parser("fixture-once")
     args = parser.parse_args()
-    if platform.system() != "Linux":
-        raise ValueError("This initial runner client supports Linux enrollment only.")
+    if platform.system() not in {"Linux", "Windows"}:
+        raise ValueError("This runner client supports Linux and Windows enrollment.")
+    runner_platform = "linux" if platform.system() == "Linux" else "windows"
     if args.command == "pair":
         private_directory(args.state_dir)
         if (args.state_dir / "identity.json").exists():
@@ -144,7 +145,7 @@ def main():
                 "instance_id": str(uuid4()),
                 "name": args.name,
                 "protocol": 1,
-                "platform": "linux",
+                "platform": runner_platform,
             },
         )
         save_config(
@@ -166,7 +167,7 @@ def main():
         response = call(
             data["server"],
             f'/api/v1/projects/{data["project"]}/runners/{data["runner_id"]}/hello',
-            {"protocol": 1, "platform": "linux", "capabilities": ["fixture_noop"]},
+            {"protocol": 1, "platform": runner_platform, "capabilities": ["fixture_noop"]},
             data["credential"],
         )
         print(
