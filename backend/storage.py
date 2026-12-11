@@ -48,11 +48,12 @@ def write_blob(kind, project_id, content):
             file.flush()
             os.fsync(file.fileno())
         os.replace(name, destination)
-        directory = os.open(destination.parent, os.O_DIRECTORY)
-        try:
-            os.fsync(directory)
-        finally:
-            os.close(directory)
+        if hasattr(os, "O_DIRECTORY"):
+            directory = os.open(destination.parent, os.O_DIRECTORY)
+            try:
+                os.fsync(directory)
+            finally:
+                os.close(directory)
     finally:
         Path(name).unlink(missing_ok=True)
     return digest
