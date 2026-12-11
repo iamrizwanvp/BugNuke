@@ -55,6 +55,7 @@ import {
 import { SignIn } from "./SignIn";
 import { RunnerSettings } from "./RunnerSettings";
 import { EnvironmentSettings } from "./EnvironmentSettings";
+import { APISettings } from "./APISettings";
 import { Catalog } from "./Catalog";
 import type { CatalogItem } from "../lib/catalog";
 import { Memory } from "./Memory";
@@ -1049,6 +1050,7 @@ export function Workspace() {
                   editable={selected.role === "maintainer"}
                 />
               )}
+              {selected && <APISettings project={selected.id} editable={selected.role !== "viewer"} />}
               {session && selected && (
                 <div className="workspace-access">
                   <p className="hint">
