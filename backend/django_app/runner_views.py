@@ -36,6 +36,8 @@ route("runners/<uuid:runner_id>/jobs/<uuid:job_id>/events", "POST", leases.event
 route("runners/<uuid:runner_id>/artifacts/<uuid:session_id>", "POST", runner_artifacts.start, runner=True)
 route("runners/<uuid:runner_id>/artifacts/<uuid:session_id>/chunks", "PUT", runner_artifacts.chunk, runner=True)
 route("runners/<uuid:runner_id>/artifacts/<uuid:session_id>/complete", "POST", runner_artifacts.finish, runner=True)
+route("artifacts/<uuid:session_id>", "GET", runner_artifacts.download)
+route("artifacts/cleanup", "POST", runner_artifacts.cleanup)
 route("execution/jobs", "GET", execution.jobs)
 route("execution/jobs/<uuid:job_id>", "PUT", execution.submit, execution.Submit, status=202)
 route("execution/jobs/<uuid:job_id>/cancel", "POST", execution.cancel)
