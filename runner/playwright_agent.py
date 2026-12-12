@@ -45,8 +45,10 @@ def run_visible(url: str, allowed_hosts: list[str], artifact_dir: str, *, steps:
             action, locator = step.get("action"), step.get("locator")
             if action == "click": page.locator(locator).click()
             elif action == "fill": page.locator(locator).fill(str(step.get("value", "")))
+            elif action == "wait_for_url": page.wait_for_url(str(step.get("value", "**")), timeout=int(step.get("timeout_ms", 15000)))
+            elif action == "wait": page.wait_for_timeout(min(int(step.get("timeout_ms", 500)), 30000))
             elif action == "assert_text" and str(step.get("value", "")) not in page.locator(locator).inner_text(): raise AssertionError("Browser text assertion failed.")
-            elif action not in {"click", "fill", "assert_text"}: raise ValueError("Unsupported browser action.")
+            elif action not in {"click", "fill", "wait_for_url", "wait", "assert_text"}: raise ValueError("Unsupported browser action.")
             page.screenshot(path=str(destination / f"step-{index:03d}.png"), full_page=True); observations.append({"step": index, "action": action, "url": page.url})
         context.tracing.stop(path=str(destination / "trace.zip")); browser.close()
     return {"status": "passed", "observations": observations, "artifacts": [path.name for path in destination.iterdir()]}
