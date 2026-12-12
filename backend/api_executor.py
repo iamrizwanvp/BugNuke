@@ -16,7 +16,10 @@ def execute_http(request: dict[str, Any], *, opener=urllib.request.urlopen) -> d
         raise APIExecutionError("API URL must use HTTP or HTTPS.")
     body = request.get("body")
     encoded = json.dumps(body).encode() if isinstance(body, (dict, list)) else (body.encode() if isinstance(body, str) else None)
-    req = urllib.request.Request(url, data=encoded, headers={str(k): str(v) for k, v in request.get("headers", {}).items() if str(k).lower() not in {"authorization", "cookie"}}, method=method)
+    # Credentials are supplied by the authenticated environment broker. They
+    # may be sent to the target, but are never copied into the normalized
+    # response/report payload (which is redacted below).
+    req = urllib.request.Request(url, data=encoded, headers={str(k): str(v) for k, v in request.get("headers", {}).items()}, method=method)
     try:
         with opener(req, timeout=min(float(request.get("timeout", 15)), 60)) as response:
             raw = response.read(2 * 1024 * 1024)
