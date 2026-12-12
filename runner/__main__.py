@@ -40,7 +40,7 @@ def origin(value):
         raise ValueError(
             "Use the BugNuke HTTP(S) origin without a path or credentials."
         )
-    if url.scheme == "http" and url.hostname not in ("127.0.0.1", "localhost", "::1"):
+    if url.scheme == "http" and url.hostname not in ("127.0.0.1", "localhost", "::1") and os.environ.get("BUGNUKE_ALLOW_INSECURE_REMOTE_HTTP") != "1":
         raise ValueError("Remote runner connections require HTTPS.")
     return value.rstrip("/")
 
