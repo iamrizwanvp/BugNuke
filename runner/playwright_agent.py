@@ -9,7 +9,18 @@ from pathlib import Path
 
 def discover() -> dict:
     installed = importlib.util.find_spec("playwright") is not None
-    return {"platform": platform.system().lower(), "playwright_installed": installed, "browsers": {name: shutil.which(name) is not None for name in ("chromium", "chrome", "msedge", "firefox")}, "headed_supported": installed and platform.system() in {"Windows", "Darwin", "Linux"}}
+    browsers = {name: shutil.which(name) is not None for name in ("chromium", "chrome", "msedge", "firefox")}
+    # Playwright-managed browsers are not normally on PATH. Inspect installed
+    # bundles so runner check-in reflects what can actually be launched.
+    if installed:
+        try:
+            from playwright.sync_api import sync_playwright
+            with sync_playwright() as playwright:
+                browsers["chromium"] = browsers["chromium"] or Path(playwright.chromium.executable_path).exists()
+                browsers["firefox"] = browsers["firefox"] or Path(playwright.firefox.executable_path).exists()
+        except Exception:
+            pass
+    return {"platform": platform.system().lower(), "playwright_installed": installed, "browsers": browsers, "headed_supported": installed and platform.system() in {"Windows", "Darwin", "Linux"}}
 
 def validate_target(url: str, allowed_hosts: list[str]) -> None:
     from urllib.parse import urlparse
