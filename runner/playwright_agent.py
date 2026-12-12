@@ -3,6 +3,8 @@ from __future__ import annotations
 import importlib.util
 import platform
 import shutil
+import json
+import urllib.request
 from pathlib import Path
 
 def discover() -> dict:
@@ -37,3 +39,13 @@ def run_visible(url: str, allowed_hosts: list[str], artifact_dir: str, *, steps:
             page.screenshot(path=str(destination / f"step-{index:03d}.png"), full_page=True); observations.append({"step": index, "action": action, "url": page.url})
         context.tracing.stop(path=str(destination / "trace.zip")); browser.close()
     return {"status": "passed", "observations": observations, "artifacts": [path.name for path in destination.iterdir()]}
+
+def inject_role(context, role_alias: str, credential_broker):
+    """Resolve only a configured role alias; raw credentials never enter job payloads."""
+    if not role_alias or not credential_broker:
+        raise ValueError("A configured role alias is required.")
+    state = credential_broker(role_alias)
+    if not isinstance(state, dict) or "storage_state" not in state:
+        raise ValueError("Credential broker returned no browser storage state.")
+    context.add_init_script("window.__bugnuke_role=" + json.dumps(role_alias))
+    return {"role_alias": role_alias, "injected": True}
