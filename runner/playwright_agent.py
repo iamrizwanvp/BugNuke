@@ -49,3 +49,17 @@ def inject_role(context, role_alias: str, credential_broker):
         raise ValueError("Credential broker returned no browser storage state.")
     context.add_init_script("window.__bugnuke_role=" + json.dumps(role_alias))
     return {"role_alias": role_alias, "injected": True}
+
+def upload_artifacts(server: str, project: str, runner_id: str, session_id: str, credential: str, files: list[str], request):
+    """Upload browser evidence through the Phase 4B resumable runner API."""
+    import hashlib
+    uploaded = []
+    for filename in files:
+        payload = Path(filename).read_bytes(); digest = hashlib.sha256(payload).hexdigest()
+        base = f"/api/v1/projects/{project}/runners/{runner_id}/artifacts/{session_id}"
+        headers = {"Authorization": "Bearer " + credential, "X-Upload-Size": str(len(payload)), "X-Upload-Digest": digest, "Content-Type": "application/octet-stream"}
+        request(server + base, headers, b"", "POST")
+        request(server + base + "/chunks", {**headers, "X-Upload-Offset": "0"}, payload, "PUT")
+        result = request(server + base + "/complete", headers, b"", "POST")
+        uploaded.append({"filename": Path(filename).name, "digest": digest, "session": result.get("session_id", session_id)})
+    return uploaded
