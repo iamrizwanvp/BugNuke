@@ -50,11 +50,10 @@ export function RunnerSettings({
   }
   return (
     <section className="workspace-access">
-      <h2>Linux runner enrollment</h2>
+      <h2>Connect a Windows or Linux runner</h2>
       <p className="hint">
-        Pair a runner once, then reconnect with its private identity. This
-        milestone checks enrollment; test dispatch is being implemented
-        separately.
+        A runner is the computer that opens browsers and captures test evidence.
+        Pair it once; its private credential stays on that computer.
       </p>
       {error && (
         <p role="status" className="hint">
@@ -72,7 +71,7 @@ export function RunnerSettings({
               )
             }
           >
-            Issue five-minute pairing token
+            Issue pairing token
           </button>
           <button
             className="secondary"
@@ -95,7 +94,7 @@ export function RunnerSettings({
             {new Date(pair.expires_at).toLocaleTimeString()}
           </p>
           <code style={{ overflowWrap: "anywhere" }}>{pair.token}</code>
-          <p>Run from your BugNuke checkout on Linux:</p>
+          <p>On the Windows or Linux computer, run this from your BugNuke checkout:</p>
           <code style={{ overflowWrap: "anywhere" }}>
             python -m runner pair --server{" "}
             {typeof window !== "undefined"
@@ -104,8 +103,9 @@ export function RunnerSettings({
             --project {project}
           </code>
           <p className="hint">
-            Enter the token at the hidden prompt. Remote connections require
-            HTTPS. The token is shown here only until you leave this screen.
+            Enter the token when prompted. It expires in five minutes and is
+            shown only until you leave this screen. For the temporary HTTP test
+            server, set BUGNUKE_ALLOW_INSECURE_REMOTE_HTTP=1 before pairing.
           </p>
           <button className="secondary" onClick={() => setPair(null)}>
             Hide token
@@ -121,7 +121,7 @@ export function RunnerSettings({
       >
         Refresh runners
       </button>
-      {!runners.length && <p className="hint">No enrolled Linux runners.</p>}
+      {!runners.length && <p className="hint">No runners paired yet.</p>}
       {runners.map((r) => (
         <div className="case-context" key={r.id}>
           <b>{r.name}</b>
