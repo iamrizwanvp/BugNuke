@@ -1,6 +1,7 @@
 import type { Metadata } from "next";
 import "@fontsource-variable/inter";
 import "./styles.css";
+import { ClientPolyfills } from "./ClientPolyfills";
 export const metadata: Metadata = {
   title: "BugNuke · QA Workspace",
   description:
@@ -11,7 +12,7 @@ export default function Layout({
 }: Readonly<{ children: React.ReactNode }>) {
   return (
     <html lang="en">
-      <body>{children}</body>
+      <body><ClientPolyfills />{children}</body>
     </html>
   );
 }
