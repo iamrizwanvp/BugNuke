@@ -1062,7 +1062,7 @@ export function Workspace() {
                       const form = e.currentTarget;
                       const data = new FormData(form);
                       try {
-                        await request(
+                        const created = await request<{ id: string }>(
                           "/organizations/" +
                             selected.organization_id +
                             "/projects",
@@ -1070,10 +1070,10 @@ export function Workspace() {
                           "POST",
                         );
                         const current = await loadSession();
-                        setSession(current);
+                        await openProject(created.id, current);
                         form.reset();
                         setNotice(
-                          "Project created. Select it in the project menu.",
+                          "Project created. Configure its environment to continue.",
                         );
                       } catch (err) {
                         setNotice(
