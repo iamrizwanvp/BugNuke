@@ -132,5 +132,5 @@ def hello(project_id, runner_id, data, request):
         "protocol": 1,
         "runner_id": runner_id,
         "status": "enrolled",
-        "execution_enabled": False,
+        "execution_enabled": True,
     }

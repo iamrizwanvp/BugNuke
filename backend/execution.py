@@ -37,7 +37,7 @@ def view(row):
         "generation": row.generation,
         "retry_of": row.retry_of,
         "created_at": row.created_at,
-        "execution_enabled": False,
+        "execution_enabled": True,
     }
 
 
@@ -136,7 +136,7 @@ def reconcile(project_id: UUID, principal):
                     RETURNING id""")
         ).all()
         audit(conn, principal, "execution.reconciled")
-        return {"timed_out": len(expired), "execution_enabled": False}
+        return {"timed_out": len(expired), "execution_enabled": True}
 
 
 def outbox(project_id: UUID, principal):

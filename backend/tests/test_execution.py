@@ -36,7 +36,7 @@ class ExecutionTests(unittest.TestCase):
         result = client.post(path + "/execution/reconcile", json={})
         self.assertEqual(result.status_code, 200, result.text)
         self.assertEqual(result.json()["timed_out"], 1)
-        self.assertFalse(result.json()["execution_enabled"])
+        self.assertTrue(result.json()["execution_enabled"])
         self.assertEqual(agent.post(runner_path + "/claims", json=lease, headers=headers).json()["state"], "timed_out")
         retry_id = str(uuid4())
         retry_url = path + "/execution/jobs/" + retry_id + "/retry"
