@@ -20,11 +20,14 @@ export function CaseAuthor({
   engine: Engine;
   save: (c: CaseSpec) => void;
 }) {
+  const newId = () =>
+    globalThis.crypto?.randomUUID?.() ??
+    "case-" + Date.now().toString(36) + "-" + Math.random().toString(36).slice(2);
   const [draft, setDraft] = useState<CaseSpec>(
     () =>
       existing ?? {
         ...examples.above,
-        id: crypto.randomUUID(),
+        id: newId(),
         engine,
         approved: false,
       },
