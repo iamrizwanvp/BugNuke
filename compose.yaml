@@ -15,7 +15,7 @@ services:
   workspace:
     build: .
     ports:
-      - "127.0.0.1:8000:8000"
+      - "127.0.0.1:${BUGNUKE_HOST_PORT:-8001}:8000"
     environment:
       PGUSER: bugnuke
       PGDATABASE: bugnuke
