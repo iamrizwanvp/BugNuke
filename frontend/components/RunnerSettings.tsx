@@ -49,12 +49,12 @@ export function RunnerSettings({
     }
   }
   return (
-    <section className="workspace-access">
-      <h2>Connect a Windows or Linux runner</h2>
+    <section className="workspace-access runner-settings">
+      <div className="runner-hero"><div><span className="runner-eyebrow">Execution settings</span><h2>Connect a Windows or Linux runner</h2>
       <p className="hint">
         A runner is the computer that opens browsers and captures test evidence.
         Pair it once; its private credential stays on that computer.
-      </p>
+      </p></div><span className="runner-hero-mark">↗</span></div>
       {error && (
         <p role="status" className="hint">
           {error}
@@ -88,20 +88,20 @@ export function RunnerSettings({
         </div>
       )}
       {pair && (
-        <div className="case-context">
+        <div className="runner-token-card">
           <p>
             One-time token · expires{" "}
             {new Date(pair.expires_at).toLocaleTimeString()}
           </p>
-          <code style={{ overflowWrap: "anywhere" }}>{pair.token}</code>
+          <div className="runner-token">{pair.token}</div>
           <p>On the Windows or Linux computer, run this from your BugNuke checkout:</p>
-          <code style={{ overflowWrap: "anywhere" }}>
+          <div className="runner-command"><code>
             python -m runner pair --server{" "}
             {typeof window !== "undefined"
               ? window.location.origin
               : "https://your-bugnuke-server"}{" "}
             --project {project}
-          </code>
+          </code></div>
           <p className="hint">
             Enter the token when prompted. It expires in five minutes and is
             shown only until you leave this screen. For the temporary HTTP test
@@ -123,7 +123,7 @@ export function RunnerSettings({
       </button>
       {!runners.length && <p className="hint">No runners paired yet.</p>}
       {runners.map((r) => (
-        <div className="case-context" key={r.id}>
+        <div className="runner-card" key={r.id}>
           <b>{r.name}</b>
           <p>
             {r.platform} · protocol {r.protocol} ·{" "}
