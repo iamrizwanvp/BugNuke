@@ -23,6 +23,7 @@ services:
       BUGNUKE_DATA_DIR: /var/lib/bugnuke
       BUGNUKE_MIN_FREE_BYTES: ${BUGNUKE_MIN_FREE_BYTES:-67108864}
       BUGNUKE_DATABASE_URL: postgresql+psycopg://db/bugnuke
+      BUGNUKE_ALLOWED_HOSTS: ${BUGNUKE_ALLOWED_HOSTS:-localhost,127.0.0.1}
     volumes:
       - workspace_artifacts:/var/lib/bugnuke
     healthcheck:
