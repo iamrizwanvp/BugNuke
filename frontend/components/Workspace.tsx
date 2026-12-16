@@ -42,6 +42,7 @@ import {
 
 import { loadWorkspace, saveCase, saveManualRun } from "../lib/api";
 import { CaseAuthor } from "./CaseAuthor";
+import { CaseList } from "./CaseList";
 import { readCases, persistCase, type CaseSpec } from "../lib/business-cases";
 
 import {
@@ -54,7 +55,7 @@ import {
 } from "../lib/api";
 import { SignIn } from "./SignIn";
 import { RunnerSettings } from "./RunnerSettings";
-import { EnvironmentSettings } from "./EnvironmentSettings";
+import { EnvironmentSettings, type Target } from "./EnvironmentSettings";
 import { APISettings } from "./APISettings";
 import { Catalog } from "./Catalog";
 import type { CatalogItem } from "../lib/catalog";
@@ -413,7 +414,29 @@ export function Workspace() {
     [manual, setManual] = useState<Run[]>([]),
     [motion, setMotion] = useState(true),
     [notice, setNotice] = useState("");
+  const [targets, setTargets] = useState<Target[]>([]);
   const [onboarding, setOnboarding] = useState(false);
+  function chooseEnvironment(id: string, name: Environment) {
+    setEnv(name);
+    try { localStorage.setItem("bugnuke:environment:" + id, name); } catch {}
+  }
+  function applyTargets(id: string, values: Target[]) {
+    setTargets(values);
+    let preferred = "";
+    let skipped = false;
+    try {
+      preferred = localStorage.getItem("bugnuke:environment:" + id) ?? "";
+      skipped = localStorage.getItem("bugnuke:onboarding:" + id) === "complete";
+      localStorage.setItem("bugnuke:project", id);
+    } catch {}
+    setEnv(values.find(t => t.name === preferred)?.name ?? values.find(t => t.name === "QA")?.name ?? values[0]?.name ?? "QA");
+    setOnboarding(!skipped && values.length === 0);
+  }
+  function savedTarget(saved: Target) {
+    setTargets(prev => [...prev.filter(t => t.name !== saved.name), saved]);
+    chooseEnvironment(projectId, saved.name);
+    setNotice(saved.name + " configuration saved.");
+  }
   useEffect(() => {
     let active = true;
     try {
@@ -423,7 +446,9 @@ export function Workspace() {
       loadSession()
         .then(async (current) => {
           if (!active) return;
-          const chosen = current.projects[0]?.id;
+          let remembered = "";
+          try { remembered = localStorage.getItem("bugnuke:project") ?? ""; } catch {}
+          const chosen = current.projects.find(p => p.id === remembered)?.id ?? current.projects[0]?.id;
           if (!chosen) throw new Error("No project membership available.");
           selectProject(chosen);
           const data = await loadWorkspace();
@@ -440,9 +465,10 @@ export function Workspace() {
             setCatalog(entries);
             setBusinessCases(data.cases);
             setManual(data.runs);
+            const environments = await request<Target[]>("/projects/" + chosen + "/environments");
+            if (!active) return;
+            applyTargets(chosen, environments);
             setMode("live");
-            const setup = await request<{ name: string; revision: number; base_url: string }[]>("/projects/" + chosen + "/environments").catch(() => []);
-            try { setOnboarding(localStorage.getItem("bugnuke:onboarding:" + chosen) !== "complete" && setup.length === 0); } catch { setOnboarding(setup.length === 0); }
           }
         })
         .catch((error) => {
@@ -495,6 +521,7 @@ export function Workspace() {
     setSheet(null);
     setMenu(false);
     setSection("Overview");
+    setModule("All");
     selectProject(id);
     try {
       const data = await loadWorkspace();
@@ -507,9 +534,9 @@ export function Workspace() {
       setCatalog(entries);
       setBusinessCases(data.cases);
       setManual(data.runs);
+      const environments = await request<Target[]>("/projects/" + id + "/environments");
+      applyTargets(id, environments);
       setMode("live");
-      const setup = await request<{ name: string; revision: number; base_url: string }[]>("/projects/" + id + "/environments").catch(() => []);
-      try { setOnboarding(localStorage.getItem("bugnuke:onboarding:" + id) !== "complete" && setup.length === 0); } catch { setOnboarding(setup.length === 0); }
     } catch (e) {
       setMode(e instanceof ApiError && e.status === 401 ? "auth" : "offline");
     }
@@ -577,6 +604,7 @@ export function Workspace() {
         ]);
       } else setBusinessCases(persistCase(c));
       setModule(c.engine);
+      setNotice(c.approved ? "Case approved." : "Draft saved.");
       setSheet(null);
     } catch (err) {
       setNotice(
@@ -613,7 +641,15 @@ export function Workspace() {
         </section>
       </main>
     );
-  if (live && onboarding && session) return <Onboarding session={session} projectId={projectId} done={() => { setOnboarding(false); try { localStorage.setItem("bugnuke:onboarding:" + projectId, "complete"); } catch {} setSection("Test library"); }} />;
+  const target = targets.find(t => t.name === env);
+  if (live && onboarding && selected?.role === "maintainer") {
+    return <Onboarding project={selected} done={(saved) => {
+      if (saved) savedTarget(saved);
+      setOnboarding(false);
+      try { localStorage.setItem("bugnuke:onboarding:" + projectId, "complete"); } catch {}
+      navigate("Test library");
+    }}/>;
+  }
   const nav = (
     <>
       <div className="nav-label">Workspace</div>
@@ -753,8 +789,9 @@ export function Workspace() {
               onPointerDown={(e) => { e.currentTarget.dataset.pointer = "true"; }}
               onKeyDown={(e) => { delete e.currentTarget.dataset.pointer; }}
               onBlur={(e) => { delete e.currentTarget.dataset.pointer; }}
-              onChange={(e) => setEnv(e.target.value as Environment)}
+              onChange={(e) => chooseEnvironment(projectId, e.target.value as Environment)}
             >
+              {live && <option>QA</option>}
               <option>Staging</option>
               <option>Sandbox</option>
             </select>
@@ -838,7 +875,7 @@ export function Workspace() {
             </div>
           )}
           {(section === "Test runs" || section === "Test library") && (
-            <section className="panel full settings-page">
+            <section className={section === "Test library" ? "bn-library" : "panel full settings-page"}>
               {section === "Test runs" && <div className="execution-engines">{engines.map(m => <button key={m} onClick={() => setModule(m)} aria-pressed={module === m}><EngineIcon engine={m}/><span><b>{m}</b><small>{engineInfo[m].tool}</small></span></button>)}</div>}
               {section === "Test runs" && <div className="panel-title execution-title"><div><h2>Recent executions</h2><small>Recorded results remain linked to their case revision</small></div></div>}
               <div className="tabs" aria-label="Filter by module">
@@ -861,51 +898,13 @@ export function Workspace() {
                 />
               ) : (
                 <div className="library repository-list">
-                  {live && businessCases.length > 0 && <div className="repository-head"><span>Test ID</span><span>Engine</span><span>Scenario and review</span><span>Open</span></div>}
-                  {live &&
-                    !businessCases.some(
-                      (c) => module === "All" || module === c.engine,
-                    ) && (
-                      <p className="hint">
-                        Create a business case and approve its expected outcome
-                        to record a run.
-                      </p>
-                    )}
-                  {businessCases
-                    .filter((c) => module === "All" || module === c.engine)
-                    .map((c) => (
-                      <button
-                        className="suite"
-                        key={c.id}
-                        onClick={() =>
-                          setSheet(
-                            c.approved && canWrite
-                              ? {
-                                  type: "new",
-                                  suite: c.title,
-                                  engine: c.engine,
-                                  spec: c,
-                                }
-                              : { type: "author", existing: c },
-                          )
-                        }
-                      >
-                        <span className="case-id">{c.id.slice(0, 8)}</span>
-                        <EngineIcon engine={c.engine} />
-                        <span>
-                          <b>{c.title}</b>
-                          <small>
-                            {c.engine} ·{" "}
-                            {c.approved
-                              ? "Approved"
-                              : c.question.trim()
-                                ? "Needs clarification"
-                                : "Draft"}
-                          </small>
-                        </span>
-                        <ChevronRight size={16} />
-                      </button>
-                    ))}
+                  <CaseList
+                    cases={businessCases.filter(c => module === "All" || module === c.engine)}
+                    live={live}
+                    canWrite={canWrite}
+                    edit={existing => setSheet({type: "author", existing})}
+                    record={spec => setSheet({type: "new", suite: spec.title, engine: spec.engine, spec})}
+                  />
                   {!live &&
                     engines
                       .filter((e) => module === "All" || module === e)
@@ -1050,7 +1049,10 @@ export function Workspace() {
               <h2>Workspace preferences</h2>
               {selected && (
                 <EnvironmentSettings
-                  key={selected.id + env}
+                  key={selected.id + env + (target?.revision ?? 0)}
+                  value={target}
+                  onSaved={savedTarget}
+                  onEnvironment={name => chooseEnvironment(projectId, name)}
                   project={selected.id}
                   environment={env}
                   editable={selected.role === "maintainer"}
@@ -1084,10 +1086,6 @@ export function Workspace() {
                         );
                         const current = await loadSession();
                         await openProject(created.id, current);
-                        form.reset();
-                        setNotice(
-                          "Project created. Configure its environment to continue.",
-                        );
                       } catch (err) {
                         setNotice(
                           err instanceof Error
@@ -1204,7 +1202,7 @@ export function Workspace() {
         <Dialog
           title={
             sheet.type === "author"
-              ? "Create a business case"
+              ? sheet.existing ? "Review test case" : "Create test case"
               : sheet.type === "new"
                 ? "New manual run"
                 : sheet.type === "search"
@@ -1222,6 +1220,10 @@ export function Workspace() {
           <fieldset className="editor-fields" disabled={saving}>
             {sheet.type === "author" && (
               <CaseAuthor
+                roles={Array.from(new Set(target?.profile?.accounts.map(a => a.role) ?? []))}
+                environment={env}
+                columnNames={Array.from(new Set(businessCases.flatMap(c => c.custom_columns?.map(col => col.name) ?? [])))}
+                demo={!live}
                 catalog={catalog}
                 allowApproval={canApprove}
                 readOnly={!canWrite}

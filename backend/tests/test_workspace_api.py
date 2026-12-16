@@ -35,6 +35,12 @@ class WorkspaceAPITests(unittest.TestCase):
         self.assertEqual(client.get("/api/v1/health/ready").status_code, 200)
         self.assertEqual(client.put(case_url, json=case).status_code, 422)
         case.update(approved=False)
+        case["custom_columns"] = [
+            {"name": "Priority", "value": "High"},
+            {"name": " priority ", "value": "Low"},
+        ]
+        self.assertEqual(client.put(case_url, json=case).status_code, 422)
+        case["custom_columns"].pop()
         self.assertEqual(client.put(case_url, json=case).json()["revision"], 1)
         observation = dict(
             case_id=case_url.split("/")[-1],
@@ -64,11 +70,14 @@ class WorkspaceAPITests(unittest.TestCase):
             client.put(case_url, json={**case, "rule": "stale"}).status_code, 409
         )
         case.update(revision=2, approved=False, then="New expectation")
+        case["custom_columns"][0]["value"] = "Low"
         self.assertEqual(client.put(case_url, json=case).json()["revision"], 3)
         history = client.get(case_url + "/revisions")
         self.assertEqual(history.status_code, 200)
         self.assertEqual([case["revision"] for case in history.json()], [3, 2, 1])
         self.assertEqual(history.json()[1]["then"], "Pending approval")
+        self.assertEqual([c["custom_columns"][0]["value"] for c in history.json()],
+                         ["Low", "High", "High"])
         from starlette.testclient import TestClient
         from backend.django_app.asgi import application as app
 

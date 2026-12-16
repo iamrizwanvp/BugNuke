@@ -84,6 +84,7 @@ class ProjectEnvironment(models.Model):
     name = models.TextField()
     revision = models.IntegerField()
     base_url = models.TextField()
+    profile = models.JSONField(default=dict)
     secret = models.BinaryField(null=True)
 
     class Meta:

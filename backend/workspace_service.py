@@ -29,7 +29,13 @@ class Outcome(Payload):
     passed: bool
 
 
+class CustomColumn(Payload):
+    name: Required
+    value: Note
+
+
 class Case(Payload):
+    custom_columns: list[CustomColumn] | None = Field(default=None, max_length=50)
     steps: list[Step] | None = Field(default=None, min_length=1, max_length=50)
     module_ref: Reference | None = None
     workflow_ref: Reference | None = None
@@ -50,6 +56,9 @@ class Case(Payload):
 
     @model_validator(mode="after")
     def approval_requires_rule(self):
+        columns = self.custom_columns or []
+        if len({column.name.casefold() for column in columns}) != len(columns):
+            raise ValueError("Give each custom column a unique name.")
         if (
             self.approved
             and self.steps

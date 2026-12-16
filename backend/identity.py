@@ -149,7 +149,52 @@ def set_session_cookie(response, token, secure):
     response.headers["Cache-Control"] = "no-store"
 
 
+class TestAccount(Input):
+    id: UUID
+    role: str = Field(min_length=1, max_length=160)
+    email: str = Field(min_length=3, max_length=254)
+    password: SecretStr | None = Field(default=None, min_length=1, max_length=8192)
+
+    @field_validator("role")
+    @classmethod
+    def role_name(cls, value):
+        if not value.strip():
+            raise ValueError("Enter a test role.")
+        return value.strip()
+
+    @field_validator("email")
+    @classmethod
+    def login_email(cls, value):
+        if value.startswith("@") or value.endswith("@"):
+            raise ValueError("Enter a test account email.")
+        return Credentials.email_address(value)
+
+
+class EnvironmentProfile(Input):
+    project_type: str = Field(min_length=1, max_length=120, pattern=r"\S")
+    description: str = Field(default="", max_length=3000)
+    login_url: str = Field(default="", max_length=2048)
+    accounts: list[TestAccount]
+
+    @field_validator("login_url")
+    @classmethod
+    def login_target(cls, value):
+        if value:
+            Environment.target_url(value)
+        return value
+
+    @field_validator("accounts")
+    @classmethod
+    def unique_accounts(cls, accounts):
+        if len({a.id for a in accounts}) != len(accounts) or len(
+            {(a.role.casefold(), a.email) for a in accounts}
+        ) != len(accounts):
+            raise ValueError("Each test account must have a distinct role and email combination.")
+        return accounts
+
+
 class Environment(Input):
+    profile: EnvironmentProfile | None = None
     name: Literal["QA", "Staging", "Sandbox"]
     base_url: str = Field(min_length=1, max_length=2048)
     revision: int = Field(default=0, ge=0)

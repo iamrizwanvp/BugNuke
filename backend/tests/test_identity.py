@@ -18,6 +18,33 @@ from support import PASSWORD, account
     os.environ.get("BUGNUKE_TEST_DB") == "1", "requires a disposable migrated database"
 )
 class IdentityTests(unittest.TestCase):
+    def test_profile_keeps_account_password_private_across_revisions(self):
+        owner, _, project = account()
+        url = "/api/v1/projects/" + project["id"] + "/environments"
+        entry = dict(id=str(uuid4()), role="Dispatch lead", email="dispatch@example.com")
+        profile = dict(project_type="Warehouse portal", description="Review orders",
+                       login_url="https://qa.example.com/login", accounts=[entry])
+        data = dict(name="QA", base_url="https://qa.example.com", profile=profile)
+        self.assertEqual(owner.put(url, json=data).status_code, 422)
+        entry["password"] = str(uuid4())
+        created = owner.put(url, json=data)
+        self.assertEqual(created.status_code, 200)
+        secret = entry.pop("password")
+        self.assertNotIn(secret, created.text)
+        self.assertEqual(created.json()["profile"]["accounts"],
+                         [{**entry, "credential_configured": True}])
+        data["revision"] = 1
+        profile["description"] = "Review all orders"
+        updated = owner.put(url, json=data)
+        self.assertEqual(updated.status_code, 200)
+        self.assertEqual(updated.json()["revision"], 2)
+        self.assertEqual(owner.get(url).json(), [updated.json()])
+        self.assertTrue(updated.json()["profile"]["accounts"][0]["credential_configured"])
+        data["revision"] = 2
+        entry["email"] = "other@example.com"
+        self.assertEqual(owner.put(url, json=data).status_code, 422)
+        self.assertEqual(owner.get(url).json(), [updated.json()])
+
     def test_authentication_limit_persists_and_resets_after_window(self):
         client, email, _ = account()
         key = digest("email:" + email)

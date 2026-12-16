@@ -1,6 +1,7 @@
 import type { Metadata } from "next";
 import "@fontsource-variable/inter";
 import "./styles.css";
+import "./authoring.css";
 import { ClientPolyfills } from "./ClientPolyfills";
 export const metadata: Metadata = {
   title: "BugNuke · QA Workspace",

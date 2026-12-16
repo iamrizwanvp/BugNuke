@@ -2,6 +2,7 @@ import type { Reference } from "./catalog";
 import { isEngine, type Engine } from "./workspace";
 
 export type CaseSpec = {
+  custom_columns?: { name: string; value: string }[];
   revision?: number;
   steps?: { actor: string; action: string; expected: string }[];
   module_ref?: Reference;
@@ -91,3 +92,11 @@ export function persistCase(c: CaseSpec): CaseSpec[] {
   localStorage.setItem(key, JSON.stringify(next));
   return next;
 }
+
+export const newId = () =>
+    globalThis.crypto?.randomUUID?.() ??
+    "xxxxxxxx-xxxx-4xxx-yxxx-xxxxxxxxxxxx".replace(/[xy]/g, (c) => {
+      const r = (Math.random() * 16) | 0;
+      const v = c === "x" ? r : (r & 0x3) | 0x8;
+      return v.toString(16);
+    });

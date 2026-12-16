@@ -3,9 +3,10 @@ import { useState } from "react";
 import { engines, type Engine } from "../lib/workspace";
 import { ReferenceSelect } from "./Catalog";
 import type { CatalogItem } from "../lib/catalog";
-import { examples, type CaseSpec } from "../lib/business-cases";
+import { newId, examples, type CaseSpec } from "../lib/business-cases";
 
 export function CaseAuthor({
+  roles, environment, columnNames, demo,
   existing,
   engine,
   save,
@@ -13,6 +14,10 @@ export function CaseAuthor({
   readOnly = false,
   catalog = [],
 }: {
+  roles: string[];
+  environment: string;
+  columnNames: string[];
+  demo: boolean;
   existing?: CaseSpec;
   catalog?: CatalogItem[];
   allowApproval?: boolean;
@@ -20,25 +25,32 @@ export function CaseAuthor({
   engine: Engine;
   save: (c: CaseSpec) => void;
 }) {
-  const newId = () =>
-    globalThis.crypto?.randomUUID?.() ??
-    "xxxxxxxx-xxxx-4xxx-yxxx-xxxxxxxxxxxx".replace(/[xy]/g, (c) => {
-      const r = (Math.random() * 16) | 0;
-      const v = c === "x" ? r : (r & 0x3) | 0x8;
-      return v.toString(16);
-    });
   const [draft, setDraft] = useState<CaseSpec>(
     () =>
       existing ?? {
-        ...examples.above,
+        ...examples[demo ? "above" : "custom"],
         id: newId(),
         engine,
         approved: false,
       },
   );
-  const [example, setExample] = useState("above"),
+  const [example, setExample] = useState(demo ? "above" : "custom"),
     [reviewed, setReviewed] = useState(false);
-  const ready =
+  const columns = draft.custom_columns ?? [];
+  const names = columns.map(c => c.name.trim().toLowerCase());
+  const validColumns = names.every(Boolean) && new Set(names).size === names.length;
+  function updateColumns(next: typeof columns) {
+    setDraft(d => ({...d, custom_columns: next.length ? next : undefined}));
+    setReviewed(false);
+  }
+  function moveStep(index: number, offset: number) {
+    const steps = [...(draft.steps ?? [])];
+    const other = index + offset;
+    [steps[index], steps[other]] = [steps[other], steps[index]];
+    setDraft(d => ({...d, steps}));
+    setReviewed(false);
+  }
+  const ready = validColumns &&
     [
       draft.title,
       draft.actor,
@@ -57,7 +69,7 @@ export function CaseAuthor({
   }
   const fields = [
     ["title", "Case title"],
-    ["actor", "Who performs the action?"],
+    ["actor", "Test role"],
     ["rule", "Business rule"],
     ["source", "Rule source and revision"],
     ["given", "Starting state and test data"],
@@ -66,7 +78,7 @@ export function CaseAuthor({
     ["question", "Unresolved question"],
   ] as const;
   return (
-    <form
+    <form className="bn-form bn-author"
       onSubmit={(e) => {
         e.preventDefault();
         if (ready && reviewed && allowApproval)
@@ -74,11 +86,9 @@ export function CaseAuthor({
       }}
     >
       <fieldset className="editor-fields" disabled={readOnly}>
-        <p className="hint">
-          Start from a sample ERP policy or enter your own. Confirm the expected
-          business outcome before approving the case.
-        </p>
-        {!existing && (
+        <p className="bn-context">{environment} &middot; {existing ? "Revision " + (existing.revision ?? 1) : "New draft"} &middot; {roles.length ? "Choose a saved role or enter your own." : "Enter any test role."}</p>
+        <div className="bn-grid">
+        {demo && !existing && (
           <label>
             Starting point
             <select
@@ -114,7 +124,8 @@ export function CaseAuthor({
           </select>
         </label>
         {catalog.length > 0 && (
-          <div>
+          <details className="bn-wide"><summary>Link requirements and automation</summary>
+          <div className="bn-grid">
             {(
               [
                 "module",
@@ -155,10 +166,10 @@ export function CaseAuthor({
                 }}
               />
             ))}
-          </div>
+          </div></details>
         )}
         {fields.map(([key, label]) => (
-          <label key={key}>
+          <label key={key} className={["title","question"].includes(key) ? "bn-wide" : ""}>
             {label}
             {["rule", "given", "when", "then", "question"].includes(key) ? (
               <textarea
@@ -170,6 +181,7 @@ export function CaseAuthor({
               />
             ) : (
               <input
+                list={key === "actor" ? "bn-roles" : undefined}
                 maxLength={160}
                 value={draft[key]}
                 onChange={(e) => change(key, e.target.value)}
@@ -177,10 +189,12 @@ export function CaseAuthor({
             )}
           </label>
         ))}
+        </div>
+        <datalist id="bn-roles">{roles.map(role => <option key={role} value={role}/>)}</datalist>
         <section className="step-editor">
           <b>Detailed verification steps</b>
           {(draft.steps ?? []).map((step, index) => (
-            <div className="case-context" key={index}>
+            <div className="bn-grid bn-step" key={index}>
               <label>
                 Actor for step {index + 1}
                 <input
@@ -233,6 +247,9 @@ export function CaseAuthor({
                   }}
                 />
               </label>
+              <div className="bn-actions">
+              <button type="button" className="secondary" disabled={index === 0} onClick={() => moveStep(index, -1)}>Move up</button>
+              <button type="button" className="secondary" disabled={index === (draft.steps?.length ?? 0) - 1} onClick={() => moveStep(index, 1)}>Move down</button>
               <button
                 type="button"
                 className="text-link"
@@ -248,7 +265,7 @@ export function CaseAuthor({
                 }}
               >
                 Remove step
-              </button>
+              </button></div>
             </div>
           ))}
           <button
@@ -268,6 +285,24 @@ export function CaseAuthor({
             Add verification step
           </button>
         </section>
+        <section className="bn-columns">
+          <b>Custom columns</b>
+          <datalist id="bn-column-names">{columnNames.map(name => <option key={name} value={name}/>)}</datalist>
+          {columns.map((column, index) => <div className="bn-column" key={index}>
+            <label>Column name
+              <input maxLength={160} list="bn-column-names" placeholder="Priority" value={column.name}
+                onChange={e => updateColumns(columns.map((c,i) => i === index ? {...c, name: e.target.value} : c))}/>
+            </label>
+            <label>Value
+              <input maxLength={600} placeholder="High" value={column.value}
+                onChange={e => updateColumns(columns.map((c,i) => i === index ? {...c, value: e.target.value} : c))}/>
+            </label>
+            <button type="button" className="text-link" onClick={() => updateColumns(columns.filter((_,i) => i !== index))}>Remove column</button>
+          </div>)}
+          {!validColumns && <p role="alert">Give each column a unique name.</p>}
+          <button type="button" className="secondary" disabled={columns.length >= 50}
+            onClick={() => updateColumns([...columns, {name:"", value:""}])}>Add column</button>
+        </section>
         <p className="hint" role="status">
           {draft.question.trim()
             ? "Needs clarification. Save this draft and confirm the rule with the workflow owner."
@@ -284,11 +319,11 @@ export function CaseAuthor({
           />
           I confirmed the expected outcome against the cited rule.
         </label>
-        <div className="case-actions">
+        <div className="bn-actions bn-save">
           <button
             className="secondary"
             type="button"
-            disabled={!draft.title.trim()}
+            disabled={!draft.title.trim() || !validColumns}
             onClick={() => save({ ...draft, approved: false })}
           >
             Save draft

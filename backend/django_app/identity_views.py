@@ -325,11 +325,46 @@ def audit(request, response, user, principal, data, project_id):
         )
 
 
+def public_profile(profile, maintainer):
+    if not profile:
+        return {}
+    return {"profile": {
+        "project_type": profile["project_type"],
+        "description": profile["description"],
+        "login_url": profile["login_url"],
+        "accounts": [
+            {"id": a["id"], "role": a["role"], "credential_configured": bool(a["secret"]),
+             **({"email": a["email"]} if maintainer else {})}
+            for a in profile["accounts"]
+        ],
+    }}
+
+
+def save_profile(parsed, current):
+    previous = current["profile"] if current else {}
+    if parsed.profile is None:
+        return previous
+    old = {a["id"]: a for a in previous.get("accounts", [])}
+    profile = parsed.profile.model_dump(exclude={"accounts"})
+    accounts = []
+    for account in parsed.profile.accounts:
+        prior = old.get(str(account.id))
+        if account.password is not None:
+            secret = cipher().encrypt(account.password.get_secret_value().encode()).decode()
+        elif prior and prior["email"] == account.email:
+            secret = prior["secret"]
+        else:
+            raise HTTPException(422, "Enter a password for each new or changed account email.")
+        accounts.append({"id": str(account.id), "role": account.role,
+                         "email": account.email, "secret": secret})
+    return {**profile, "accounts": accounts}
+
+
 @endpoint(["GET", "PUT"], project=True)
 def environments(request, response, user, principal, data, project_id):
     if request.method == "GET":
         with project_transaction(principal) as scoped_project:
-            return list(
+            rows = list(
                 ProjectEnvironment.objects.filter(project_id=scoped_project)
                 .order_by("name", "-revision")
                 .distinct("name")
@@ -337,9 +372,13 @@ def environments(request, response, user, principal, data, project_id):
                     "name",
                     "revision",
                     "base_url",
+                    "profile",
                     credential_configured=IsNull(F("secret"), False),
                 )
             )
+            for row in rows:
+                row.update(public_profile(row.pop("profile"), principal["role"] == "maintainer"))
+            return rows
     try:
         parsed = service.Environment.model_validate_json(request.body)
     except ValidationError as error:
@@ -359,7 +398,7 @@ def environments(request, response, user, principal, data, project_id):
         current = (
             ProjectEnvironment.objects.filter(project_id=scoped_project, name=parsed.name)
             .order_by("-revision")
-            .values("revision", "secret")
+            .values("revision", "secret", "profile")
             .first()
         )
         revision = current["revision"] if current else 0
@@ -374,6 +413,7 @@ def environments(request, response, user, principal, data, project_id):
             name=parsed.name,
             revision=revision + 1,
             base_url=parsed.base_url,
+            profile=save_profile(parsed, current),
             secret=secret,
         )
         AuditEvent.objects.create(
@@ -386,4 +426,5 @@ def environments(request, response, user, principal, data, project_id):
         "revision": settings.revision,
         "base_url": settings.base_url,
         "credential_configured": settings.secret is not None,
+        **public_profile(settings.profile, True),
     }
