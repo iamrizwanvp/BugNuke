@@ -28,6 +28,7 @@ import {
   Search,
   Settings2,
   Smartphone,
+  Sparkles,
   X,
 } from "lucide-react";
 import {
@@ -43,6 +44,7 @@ import {
 import { loadWorkspace, saveCase, saveManualRun } from "../lib/api";
 import { CaseAuthor } from "./CaseAuthor";
 import { CaseList } from "./CaseList";
+import { GenerateCases } from "./GenerateCases";
 import { readCases, persistCase, type CaseSpec } from "../lib/business-cases";
 
 import {
@@ -93,6 +95,7 @@ type Sheet =
       preview?: RetestPreview;
     }
   | { type: "author"; existing?: CaseSpec }
+  | { type: "generate" }
   | { type: "search" }
   | null;
 const seed = fixtures();
@@ -816,6 +819,10 @@ export function Workspace() {
               <h1>{title}</h1>
               {section === "Overview" && <p className="heading-subtitle">Here’s what’s happening across your quality workspace today.</p>}
             </div>
+            {live && section === "Test library" && canWrite && <button
+              className="bn-generate-button" onClick={() => { setNotice(""); setSheet({type:"generate"}); }}>
+              <Sparkles size={17}/> Generate with AI
+            </button>}
             {(section === "Overview" || section === "Test runs" || section === "Test library") && <button
               className="primary"
               disabled={!canWrite}
@@ -1201,7 +1208,7 @@ export function Workspace() {
       {sheet && (
         <Dialog
           title={
-            sheet.type === "author"
+            sheet.type === "generate" ? "Generate test cases" : sheet.type === "author"
               ? sheet.existing ? "Review test case" : "Create test case"
               : sheet.type === "new"
                 ? "New manual run"
@@ -1218,6 +1225,19 @@ export function Workspace() {
         >
           {notice && <p role="alert">{notice}</p>}
           <fieldset className="editor-fields" disabled={saving}>
+            {sheet.type === "generate" && selected && (
+              <GenerateCases project={projectId} name={selected.name} target={target}
+                environment={env} engine={module === "All" ? "Web UI" : module}
+                catalog={catalog} setSaving={setSaving}
+                settings={() => { setSheet(null); navigate("Settings"); }}
+                onSaved={draft => setBusinessCases(prev => [draft, ...prev.filter(c => c.id !== draft.id)])}
+                finish={(engine, count) => {
+                  setModule(engine);
+                  setSheet(null);
+                  setNotice(count === 1 ? "Draft saved for review." : count + " drafts saved for review.");
+                }}
+              />
+            )}
             {sheet.type === "author" && (
               <CaseAuthor
                 roles={Array.from(new Set(target?.profile?.accounts.map(a => a.role) ?? []))}

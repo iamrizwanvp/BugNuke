@@ -29,6 +29,7 @@ class ProviderKind(StrEnum):
 
 class ModelConfig(BaseModel):
     model_config = ConfigDict(extra="forbid", frozen=True)
+    adapter_id: str | None = None
     provider: ProviderKind
     model: str = Field(min_length=1, max_length=200)
     capabilities: frozenset[Capability] = frozenset({Capability.TEXT})

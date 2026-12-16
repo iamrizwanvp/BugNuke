@@ -1,5 +1,6 @@
 """Project-scoped encrypted provider configuration and safe connection tests."""
-from uuid import uuid4
+from uuid import UUID, uuid4
+from django.db import connection
 from pydantic import BaseModel, Field, SecretStr
 from django.db.models import Max
 from .identity_views import endpoint, project_transaction
@@ -21,8 +22,8 @@ class ProviderInput(BaseModel):
 class PolicyInput(BaseModel):
     id: str | None = None
     agent: str = Field(min_length=1, max_length=80)
-    provider_config_id: str
-    fallback_config_ids: list[str] = Field(default_factory=list, max_length=8)
+    provider_config_id: UUID
+    fallback_config_ids: list[UUID] = Field(default_factory=list, max_length=8)
     allowed_tools: list[str] = Field(default_factory=list, max_length=100)
     monthly_budget_units: int = Field(default=0, ge=0)
     data_sharing: str = Field(default="project_scoped", pattern="^(project_scoped|local_only|approved_external)$")
@@ -57,7 +58,11 @@ def connection_test(request, response, user, principal, data, project_id, config
         try:
             key = cipher().decrypt(bytes(row.credential)).decode()
             result = probe_provider(row.provider, row.model, row.definition.get("endpoint"), key)
-            return {"status": "passed", "provider": row.provider, "model": row.model, **result, "message": "Provider responded successfully."}
+            if row.provider != "anthropic":
+                message = ("Model listed. Generation access has not been tested." if result["model_found"]
+                           else "Provider connected but the model was not listed. Check the model name.")
+                return {"status": "connected", "provider": row.provider, "model": row.model, **result, "message": message}
+            return {"status": "passed", "provider": row.provider, "model": row.model, **result, "message": "Model responded to a test request."}
         except ProviderAdapterError as error:
             return {"status": "not_tested", "provider": row.provider, "model": row.model, "message": str(error)}
         except Exception:
@@ -75,12 +80,24 @@ def policies(request, response, user, principal, data, project_id):
 @endpoint(["PUT"], PolicyInput, project=True)
 def save_policy(request, response, user, principal, data, project_id):
     with project_transaction(principal, "maintainer") as scoped:
-        provider = AIProviderConfig.objects.filter(project_id=scoped, id=data.provider_config_id).order_by("-revision").first()
-        if not provider:
-            raise HTTPException(422, "Select a provider configuration belonging to this project.")
-        policy_id = data.id or str(uuid4())
-        current = AIAgentPolicy.objects.filter(project_id=scoped, id=policy_id).aggregate(Max("revision"))["revision__max"] or 0
-        row = AIAgentPolicy.objects.create(project_id=scoped, id=policy_id, revision=current + 1, agent=data.agent, provider_config_id=data.provider_config_id, fallback_config_ids=data.fallback_config_ids, allowed_tools=data.allowed_tools, monthly_budget_units=data.monthly_budget_units, data_sharing=data.data_sharing)
+        ids = [data.provider_config_id, *data.fallback_config_ids]
+        available = AIProviderConfig.objects.filter(project_id=scoped, id__in=ids).values("id").distinct()
+        if available.count() != len(ids):
+            raise HTTPException(422, "Select distinct providers belonging to this project.")
+        with connection.cursor() as cursor:
+            cursor.execute("SELECT pg_advisory_xact_lock(hashtextextended(%s, 0))",
+                           [f"policy:{scoped}:{data.agent}"])
+        current = AIAgentPolicy.objects.filter(project_id=scoped, agent=data.agent).order_by("-revision").first()
+        if data.id and (not current or str(current.id) != data.id):
+            raise HTTPException(409, "Reload the current agent policy.")
+        row = AIAgentPolicy.objects.create(
+            project_id=scoped, id=current.id if current else uuid4(),
+            revision=current.revision + 1 if current else 1, agent=data.agent,
+            provider_config_id=data.provider_config_id,
+            fallback_config_ids=list(map(str, data.fallback_config_ids)),
+            allowed_tools=data.allowed_tools, monthly_budget_units=data.monthly_budget_units,
+            data_sharing=data.data_sharing,
+        )
         return {"id": str(row.id), "revision": row.revision, "agent": row.agent, "provider_config_id": str(row.provider_config_id), "fallback_config_ids": row.fallback_config_ids, "allowed_tools": row.allowed_tools, "monthly_budget_units": row.monthly_budget_units, "data_sharing": row.data_sharing}
 
 @endpoint(["GET"], project=True)

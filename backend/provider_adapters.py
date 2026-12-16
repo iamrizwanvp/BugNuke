@@ -29,8 +29,8 @@ def probe_provider(provider: str, model: str, endpoint: str | None, credential: 
     if not base:
         raise ProviderAdapterError("A provider endpoint is required for this adapter.")
     if provider == "gemini":
-        url = base + "/models?key=" + credential
-        headers = {"accept": "application/json"}
+        url = base + "/models"
+        headers = {"accept": "application/json", "x-goog-api-key": credential}
     elif provider == "ollama":
         url, headers = base + "/api/tags", {"accept": "application/json"}
     elif provider == "anthropic":
@@ -43,17 +43,18 @@ def probe_provider(provider: str, model: str, endpoint: str | None, credential: 
         request.data = json.dumps({"model": model, "max_tokens": 1, "messages": [{"role": "user", "content": "health"}]}).encode()
     with opener(request, timeout=10) as result:
         payload = json.loads(result.read(1024 * 1024))
-    models = payload.get("models", []) if isinstance(payload, dict) else []
+    models = payload.get("models", payload.get("data", [])) if isinstance(payload, dict) else []
     if provider == "ollama":
         names = [item.get("name", "") for item in models]
     elif provider == "gemini":
         names = [item.get("name", "") for item in models]
     else:
         names = [item.get("id", "") for item in models]
-    return {"model_found": any(name == model or name.endswith("/" + model) or name.endswith(model) for name in names), "models_seen": len(names)}
+    return {"model_found": any(name == model or name == "models/" + model for name in names), "models_seen": len(names)}
 
 
 class HTTPProviderAdapter:
+    direct_completion = True
     def __init__(self, config: ModelConfig, endpoint: str, credential: str, transport: Transport):
         self.config = config
         self.endpoint = endpoint.rstrip("/")
@@ -61,6 +62,12 @@ class HTTPProviderAdapter:
         self._transport = transport
 
     def _headers(self) -> dict[str, str]:
+        if self.config.provider == ProviderKind.GEMINI:
+            return {"content-type": "application/json", "x-goog-api-key": self._credential}
+        if self.config.provider == ProviderKind.ANTHROPIC:
+            return {"content-type": "application/json", "x-api-key": self._credential, "anthropic-version": "2023-06-01"}
+        if not self._credential:
+            return {"content-type": "application/json"}
         return {"content-type": "application/json", "authorization": "Bearer " + self._credential}
 
     def _payload(self, request: AIRequest) -> dict[str, Any]:
@@ -72,7 +79,12 @@ class HTTPProviderAdapter:
                 payload["tools"] = tools
             return payload
         if self.config.provider == ProviderKind.GEMINI:
-            return {"contents": [{"role": "user", "parts": [{"text": request.prompt}]}], "generationConfig": {"maxOutputTokens": self.config.max_output_tokens}}
+            generation = {"maxOutputTokens": self.config.max_output_tokens}
+            if request.task_id == "case-drafts":
+                generation["responseMimeType"] = "application/json"
+                if self.config.model.startswith("gemini-2.5-flash"):
+                    generation["thinkingConfig"] = {"thinkingBudget": 0}
+            return {"contents": [{"role": "user", "parts": [{"text": request.prompt}]}], "generationConfig": generation}
         payload = {"model": self.config.model, "messages": messages, "max_tokens": self.config.max_output_tokens}
         if tools:
             payload["tools"] = tools
@@ -88,22 +100,33 @@ class HTTPProviderAdapter:
     def complete(self, request: AIRequest) -> AIResponse:
         try:
             raw = self._transport(self.endpoint, self._headers(), self._payload(request))
-        except Exception as error:
-            raise ProviderAdapterError("Provider request failed.") from error
-        text = self._text(raw)
-        return AIResponse(provider=self.config.provider, model=self.config.model, text=text, tool_calls=tuple(self._tool_calls(raw)), request_id=str(raw.get("id", uuid4())), input_units=request.estimated_input_units, output_units=min(request.estimated_output_units, self.config.max_output_tokens))
+            if "error" in raw:
+                raise ProviderAdapterError("The provider rejected this request.")
+            usage = raw.get("usageMetadata") or raw.get("usage") or {}
+            inputs = usage.get("promptTokenCount", usage.get("prompt_tokens", usage.get("input_tokens", request.estimated_input_units)))
+            outputs = usage.get("candidatesTokenCount", usage.get("completion_tokens", usage.get("output_tokens", request.estimated_output_units)))
+            if "totalTokenCount" in usage:
+                outputs = max(0, usage["totalTokenCount"] - inputs)
+            return AIResponse(provider=self.config.provider, model=self.config.model,
+                text=self._text(raw), tool_calls=tuple(self._tool_calls(raw)),
+                request_id=str(raw.get("id", uuid4())), input_units=inputs, output_units=outputs)
+        except ProviderAdapterError:
+            raise
+        except Exception:
+            raise ProviderAdapterError("Provider request failed. Check the model and connection in Settings.") from None
 
     def _text(self, response: dict[str, Any]) -> str:
         if self.config.provider == ProviderKind.GEMINI:
-            return str(response.get("candidates", [{}])[0].get("content", {}).get("parts", [{}])[0].get("text", ""))
+            parts = (response.get("candidates") or [{}])[0].get("content", {}).get("parts", [])
+            return "".join(p.get("text", "") for p in parts if not p.get("thought"))
         if self.config.provider == ProviderKind.ANTHROPIC:
-            return str(response.get("content", [{}])[0].get("text", ""))
+            return "".join(p.get("text", "") for p in response.get("content", []))
         return str(response.get("choices", [{}])[0].get("message", {}).get("content", ""))
 
     def _tool_calls(self, response: dict[str, Any]) -> list[dict[str, Any]]:
         if self.config.provider == ProviderKind.GEMINI:
             calls = []
-            for part in response.get("candidates", [{}])[0].get("content", {}).get("parts", []):
+            for part in (response.get("candidates") or [{}])[0].get("content", {}).get("parts", []):
                 if "functionCall" in part:
                     calls.append({"name": part["functionCall"].get("name", ""), "arguments": part["functionCall"].get("args", {})})
             return calls

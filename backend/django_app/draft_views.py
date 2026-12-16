@@ -1,0 +1,216 @@
+"""Generate unsaved test suggestions within the project's BUGNUKE policy."""
+
+from uuid import UUID, uuid4
+
+from cryptography.fernet import InvalidToken
+from django.db import connection
+from django.db.models import Sum
+from django.utils import timezone
+
+from backend import ai_generation as drafting
+from backend.ai_contracts import AgentPolicy, AIRequest, ModelConfig
+from backend.ai_orchestrator import AIOrchestrator, AIUnavailable
+from backend.errors import HTTPException
+from backend.provider_adapters import HTTPProviderAdapter
+from backend.secrets import cipher
+
+from .catalog_queries import resolve_revision
+from .identity_views import endpoint, project_transaction
+from .models import (
+    AIAgentPolicy,
+    AIProviderConfig,
+    AIUsageEvent,
+    MemoryRevision,
+    ProjectEnvironment,
+)
+
+
+def reviewed_rules(project_id, data):
+    rules = []
+    if data.requirement:
+        requirement = resolve_revision(
+            project_id, data.requirement, "requirement", True
+        )
+        rules.append(
+            {
+                "rule": requirement["content"],
+                "source": f"Requirement {requirement['id']} v{requirement['revision']}",
+                "requirement_ref": data.requirement.model_dump(mode="json"),
+            }
+        )
+    heads = (
+        MemoryRevision.objects.filter(project_id=project_id)
+        .order_by("id", "-revision")
+        .distinct("id")
+        .values("id", "revision", "definition")
+    )
+    # Filter after selecting heads, so a superseded confirmation cannot resurface.
+    terms = set(data.feature.lower().split())
+    confirmed = [
+        row
+        for row in heads
+        if row["definition"].get("state") == "confirmed"
+        and row["definition"].get("category") == "business_rule"
+    ]
+
+    def score(row):
+        item = row["definition"]
+        return sum(
+            term in (item["title"] + " " + item["content"]).lower() for term in terms
+        )
+
+    for row in sorted(confirmed, key=score, reverse=True)[:5]:
+        item = row["definition"]
+        rules.append(
+            {
+                "rule": item["content"],
+                "source": f"Project memory {row['id']} v{row['revision']}",
+                "requirement_ref": {k: item["source"][k] for k in ("id", "revision")},
+            }
+        )
+    return rules
+
+
+def configured_models(project_id, policy, max_output):
+    configs, adapters = [], {}
+    for identifier in [policy.provider_config_id, *policy.fallback_config_ids]:
+        try:
+            config_id = UUID(str(identifier))
+            row = (
+                AIProviderConfig.objects.filter(project_id=project_id, id=config_id)
+                .order_by("-revision")
+                .first()
+            )
+            if not row or (not row.credential and row.provider != "ollama"):
+                continue
+            url = drafting.completion_url(
+                row.provider,
+                row.model,
+                row.definition.get("endpoint"),
+                policy.data_sharing == "local_only",
+            )
+            config = ModelConfig(
+                adapter_id=str(config_id),
+                provider=row.provider,
+                model=row.model,
+                max_output_tokens=max_output,
+                capabilities=row.definition.get("capabilities") or ["text_generation"],
+            )
+            key = (
+                cipher().decrypt(bytes(row.credential)).decode()
+                if row.credential
+                else ""
+            )
+        except (InvalidToken, ValueError):
+            continue
+        # Use the full configuration as key, including separate credentials for identical models.
+        configs.append(config)
+        adapters[config.adapter_id] = HTTPProviderAdapter(
+            config, url, key, drafting.send_json
+        )
+    if not configs:
+        raise HTTPException(
+            409,
+            "Check the BUGNUKE agent policy, credentials and approved provider endpoint in Settings.",
+        )
+    return AgentPolicy(
+        name="bugnuke",
+        primary=configs[0],
+        fallbacks=tuple(configs[1:]),
+        monthly_budget_units=policy.monthly_budget_units,
+    ), adapters
+
+
+def complete(project_id, policy, prompt, count):
+    max_output = 512 + count * 650
+    agent, adapters = configured_models(project_id, policy, max_output)
+    request = AIRequest(
+        task_id="case-drafts",
+        prompt=prompt,
+        estimated_input_units=len(prompt.encode()) + 64,
+        estimated_output_units=max_output,
+    )
+
+    def used(_):
+        start = timezone.now().replace(day=1, hour=0, minute=0, second=0, microsecond=0)
+        totals = AIUsageEvent.objects.filter(
+            project_id=project_id, agent="bugnuke", created_at__gte=start
+        ).aggregate(
+            inputs=Sum("input_units", default=0), outputs=Sum("output_units", default=0)
+        )
+        return totals["inputs"] + totals["outputs"]
+
+    def record(_, result):
+        AIUsageEvent.objects.create(
+            project_id=project_id,
+            id=uuid4(),
+            agent="bugnuke",
+            provider=result.provider.value,
+            model=result.model,
+            input_units=result.input_units,
+            output_units=result.output_units,
+        )
+
+    orchestrator = AIOrchestrator(
+        {},
+        persisted_units=used,
+        usage_recorder=record,
+        resolve_adapter=lambda config: adapters[config.adapter_id],
+    )
+    try:
+        return orchestrator.complete(agent, request)
+    except AIUnavailable as exc:
+        if "budget" in str(exc):
+            raise HTTPException(
+                409,
+                "Monthly AI budget insufficient. Request fewer cases or review the BUGNUKE budget.",
+            ) from None
+        raise HTTPException(502, str(exc)) from None
+
+
+@endpoint(["POST"], drafting.DraftRequest, project=True)
+def generate(request, response, user, principal, data, project_id):
+    with project_transaction(principal, "author", "reviewer", "maintainer") as scoped:
+        target = (
+            ProjectEnvironment.objects.filter(project_id=scoped, name=data.environment)
+            .order_by("-revision")
+            .first()
+        )
+        if not target or target.revision != data.environment_revision:
+            raise HTTPException(
+                409, "Reload the project and check this environment in Settings."
+            )
+        policy = (
+            AIAgentPolicy.objects.filter(project_id=scoped, agent="bugnuke")
+            .order_by("-revision")
+            .first()
+        )
+        if not policy:
+            raise HTTPException(
+                409,
+                "Select a primary provider and save a BUGNUKE agent policy in Settings.",
+            )
+        with connection.cursor() as cursor:
+            cursor.execute(
+                "SELECT pg_try_advisory_xact_lock(hashtextextended(%s, 0))",
+                [f"ai:bugnuke:{scoped}"],
+            )
+            if not cursor.fetchone()[0]:
+                raise HTTPException(
+                    409,
+                    "Another generation is running for this project. Try again shortly.",
+                )
+        rules = reviewed_rules(scoped, data)
+        prompt = drafting.make_prompt(data, target.profile, rules)
+        result = complete(scoped, policy, prompt, data.count)
+
+    # The provider consumed tokens even if its output fails the draft schema.
+    return {
+        "cases": drafting.parse_drafts(result.text, data, rules),
+        "provider": result.provider.value,
+        "model": result.model,
+        "policy_revision": policy.revision,
+        "rule_count": len(rules),
+        "input_units": result.input_units,
+        "output_units": result.output_units,
+    }

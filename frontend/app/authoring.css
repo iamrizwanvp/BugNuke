@@ -127,6 +127,39 @@ dialog:has(.bn-author) .icon { padding: 0; width: 44px; flex-shrink: 0; backgrou
 .bn-form .review-confirm, .bn-form label.bn-check { display: flex; align-items: center; gap: 10px; margin-block: 12px; min-height: 44px; }
 .bn-form input[type=checkbox] { width: 18px; flex-shrink: 0; accent-color: #5140be; }
 .bn-author .bn-save { position: sticky; bottom: 0; background: white; padding: 12px 0; border-top: 1px solid #e2e8ef; }
+.page-heading:has(.bn-generate-button) { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }
+.page-heading:has(.bn-generate-button) > div:first-child { margin-right: auto; }
+.page-heading .bn-generate-button {
+  display: inline-flex; align-items: center; justify-content: center; gap: 8px;
+  padding: 10px 16px; background: #eae7ff; color: #4936b2;
+  font-size: 14px; font-weight: 600; min-height: 44px; border-radius: 22px;
+}
+.page-heading .bn-generate-button:hover { background: #dcd6ff; }
+.page-heading .bn-generate-button:focus-visible { outline: 2px solid #5140be; outline-offset: 3px; }
+dialog:has(.bn-generation) {
+  background: white; border: 0; border-radius: 24px; color: #182332;
+  width: min(700px, calc(100% - 24px)); max-height: 92dvh; overflow-wrap: anywhere;
+}
+dialog:has(.bn-generation) .dialog-inner { padding: clamp(14px, 3vw, 28px); }
+dialog:has(.bn-generation) .icon { width: 44px; height: 44px; padding: 0; flex-shrink: 0; }
+.bn-generation .bn-scope {
+  display: flex; align-items: center; gap: 10px; margin: 8px 0 22px; padding: 12px 16px;
+  border-radius: 16px; background: #f1efff; color: #48369f; font-size: 14px;
+}
+.bn-scope span { margin-left: auto; }
+.bn-generation form[hidden] { display: none; }
+.bn-generation .bn-actions { margin-top: 4px; }
+.bn-generation .bn-grid p { font-size: 13px; }
+.bn-preview article { padding: 16px 0; margin-top: 12px; border-top: 1px solid #dce3ec; }
+.bn-preview h3 { margin: 0 0 8px; }
+.bn-preview p { margin: 5px 0; }
+.bn-preview label.bn-check { font-size: 16px; margin: 0; flex-wrap: nowrap; }
+.bn-preview .bn-question { color: #864511; }
+.bn-preview ol { padding-left: 20px; font-size: 14px; line-height: 1.6; }
+@media (max-width: 640px) {
+  .page-heading:has(.bn-generate-button) > div:first-child { flex-basis: 100%; }
+  .page-heading:has(.bn-generate-button) button { flex: 1 1 auto; min-height: 44px; padding-inline: 10px; }
+}
 @container (max-width: 680px) {
   .bn-account { grid-template-columns: minmax(0,1fr) minmax(0,1fr); }
   .bn-table table, .bn-table tbody { display: block; }

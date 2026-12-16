@@ -1,9 +1,10 @@
 """Visible authoring smoke test. Creates synthetic data on a disposable local server only."""
 
 import argparse
-from playwright.sync_api import sync_playwright, expect
-from pathlib import Path
 import secrets
+from pathlib import Path
+
+from playwright.sync_api import Error, expect, sync_playwright
 
 args = argparse.ArgumentParser(description=__doc__)
 args.add_argument(
@@ -13,12 +14,18 @@ args.add_argument(
     help="Local port of a disposable BugNuke instance",
 )
 args.add_argument("--output", type=Path, default=Path.home() / "BugNuke-review")
+args.add_argument(
+    "--gemini-key-file",
+    type=Path,
+    help="Enable a live Gemini draft test with a disposable project.",
+)
+args.add_argument("--model", default="gemini-3.1-flash-lite")
 config = args.parse_args()
 out = config.output
 out.mkdir(exist_ok=True)
 with sync_playwright() as p:
     b = p.chromium.launch(headless=False, slow_mo=85)
-    page = b.new_page(viewport=dict(width=1440, height=960))
+    page = b.new_page(viewport={"width": 1440, "height": 960})
     page.set_default_timeout(15000)
 
     q = page.locator
@@ -30,7 +37,7 @@ with sync_playwright() as p:
         return page.get_by_label(n, exact=True)
 
     def size(w):
-        page.set_viewport_size(dict(width=w, height=960))
+        page.set_viewport_size({"width": w, "height": 960})
         page.wait_for_timeout(250)
 
     def shot(name):
@@ -50,19 +57,19 @@ with sync_playwright() as p:
                 scroll <= width + 1 for width, scroll in result[1:]
             ), (name, w, result)
             print(name, w, "fits")
-            if w in (1440, 390):
+            if w in (1440, 390) or name.startswith("ai-"):
                 shot(name + str(w))
         size(1440)
 
     try:
         page.goto(f"http://127.0.0.1:{config.disposable_port}/")
         click("Create an account")
-        for key, value in dict(
-            name="Case reviewer",
-            organization="Demo Logistics",
-            email="qa" + secrets.token_hex(5) + "@example.com",
-            password=secrets.token_urlsafe(22),
-        ).items():
+        for key, value in {
+            "name": "Case reviewer",
+            "organization": "Demo Logistics",
+            "email": "qa" + secrets.token_hex(5) + "@example.com",
+            "password": secrets.token_urlsafe(22),
+        }.items():
             q("[name=" + key + "]").fill(value)
         click("Create account")
         page.wait_for_selector(".bn-setup, .nav-item")
@@ -184,6 +191,105 @@ with sync_playwright() as p:
         click("Test repository")
         expect(q(".bn-table")).to_contain_text("Critical")
         print("verified edit, approval, revision, project switch")
+        if config.gemini_key_file:
+            click("Generate with AI")
+            field("Feature or workflow").fill("Order approvals")
+            field("What should the AI cover?").fill(
+                "Draft one scenario above the dispatch limit and one at the limit. Ask for any missing rule."
+            )
+            q(".bn-generation select[name=count]").select_option("2")
+            click("Generate drafts")
+            expect(q(".bn-generation [role=alert]")).to_contain_text("agent policy")
+            click("Open settings")
+            q(".ai-provider-form [name=model]").fill(config.model)
+            credential = q(".ai-provider-form [name=credential]")
+            credential.wait_for(state="visible")
+            try:
+                credential.fill(
+                    config.gemini_key_file.read_text(encoding="utf-8-sig").strip()
+                )
+            except (Error, OSError, UnicodeError):
+                raise RuntimeError("Could not enter the test credential.") from None
+            click("Save provider")
+            expect(credential).to_have_value("")
+            click("Test connection")
+            expect(q(".ai-provider-row:has(button)")).to_contain_text(
+                "Generation access has not been tested", timeout=20000
+            )
+            policy = q(".ai-settings form:has([name=provider_config_id])")
+            policy.locator("[name=provider_config_id]").select_option(index=1)
+            policy.locator("[name=monthly_budget_units]").fill("1")
+            click("Save policy")
+            expect(q(".ai-policy-list")).to_contain_text("Budget 1 units")
+            click("Test repository")
+            click("Generate with AI")
+            field("Feature or workflow").fill("Order approvals")
+            field("What should the AI cover?").fill("Verify dispatch approval.")
+            click("Generate drafts")
+            expect(q(".bn-generation [role=alert]")).to_contain_text("budget")
+            print("missing policy and budget handled")
+            click("Open settings")
+            policy.locator("[name=provider_config_id]").select_option(index=1)
+            policy.locator("[name=monthly_budget_units]").fill("12000")
+            click("Save policy")
+            expect(q(".ai-policy-list")).to_contain_text("Budget 12000 units")
+            click("Test repository")
+            page.get_by_role("button", name="Generate with AI").hover()
+            click("Generate with AI")
+            field("Feature or workflow").fill("Order approvals")
+            field("What should the AI cover?").fill(
+                "Draft one scenario above the dispatch limit and one at the limit. Ask for any missing rule."
+            )
+            q(".bn-generation select[name=count]").select_option("2")
+            widths("ai-form")
+            click("Generate drafts")
+            q(".bn-preview, .bn-generation [role=alert]").first.wait_for(timeout=65000)
+            if q(".bn-generation [role=alert]").count():
+                raise RuntimeError(q(".bn-generation [role=alert]").inner_text())
+            expect(q(".bn-preview article")).to_have_count(2)
+            expect(q(".bn-preview")).to_contain_text("Needs clarification")
+            widths("ai-review")
+            q(".bn-preview input").last.uncheck()
+            title = q(".bn-preview label").first.inner_text().strip()
+            click("Save selected drafts (1)")
+            expect(q(".bn-table tbody tr")).to_have_count(2)
+            page.reload()
+            click("Test repository")
+            expect(q(".bn-table")).to_contain_text(title)
+            click(title)
+            expect(q(".bn-author input[type=checkbox]").last).to_be_disabled()
+            print("Live Gemini draft, selection, persistence and approval guard passed")
+            page.keyboard.press("Escape")
+            click("Project catalog")
+            rule = "When a Dispatch lead submits an order over 5000, its status must become Pending approval."
+            for kind in ("module", "workflow", "requirement"):
+                click("Create entry")
+                q(".catalog-editor select").first.select_option(kind)
+                field("Title").fill("Dispatch " + kind)
+                field("Rule or description").fill(rule)
+                field("Source and revision").fill("Dispatch policy v1")
+                if kind != "module":
+                    q(".catalog-editor select").last.select_option(index=1)
+                q(".catalog-editor .review-confirm input").check()
+                click("Save revision")
+                q(".catalog-editor").wait_for(state="hidden")
+            click("Test repository")
+            click("Generate with AI")
+            field("Feature or workflow").fill("Dispatch")
+            q(".bn-generation select[name=count]").select_option("1")
+            q(".bn-generation select[name=requirement]").select_option(index=1)
+            field("What should the AI cover?").fill(
+                "Test a Dispatch lead submitting an order for 5001. Use the approved rule to check the resulting status."
+            )
+            click("Generate drafts")
+            q(".bn-preview").wait_for(timeout=65000)
+            q(".bn-preview summary").click()
+            expect(q(".bn-preview")).to_contain_text(rule)
+            expect(q(".bn-preview")).to_contain_text("Requirement ")
+            shot("ai-sourced")
+            click("Save selected drafts (1)")
+            expect(q(".bn-table tbody tr")).to_have_count(3)
+            print("Live Gemini pinned requirement and draft save passed")
     except Exception:
         shot("failure")
         raise
