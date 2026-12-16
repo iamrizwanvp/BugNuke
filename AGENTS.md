@@ -1,5 +1,7 @@
 # BugNuke engineering workflow
 
+For every BUGNUKE UI or UX task, including small fixes, read and apply [$bugnuke-ui](.agents/skills/bugnuke-ui/SKILL.md) before designing, editing or reviewing the interface. Use its visual example and check the rendered result for UI changes. Apply this automatically even when the user does not name the skill.
+
 Work in independently verifiable phases described in docs/implementation.md.
 
 For each change, define an observable acceptance condition, implement the smallest complete workflow, test it through its entry point, correct failures, and verify before committing. Push each completed commit to the existing feature branch and verify the remote revision. Report any blocker and unverified acceptance condition accurately.

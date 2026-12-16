@@ -1,0 +1,5 @@
+interface:
+  display_name: "BUGNUKE UI Design"
+  short_description: "Design and verify responsive BUGNUKE interfaces"
+policy:
+  allow_implicit_invocation: true

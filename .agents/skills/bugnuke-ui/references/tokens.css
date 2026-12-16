@@ -1,0 +1,34 @@
+/* Reference values. Map to the existing app theme in production. */
+:root {
+  color-scheme: light;
+  --bn-canvas: #e7edf2;
+  --bn-surface: #fff;
+  --bn-glass: rgb(251 253 255 / 68%);
+  --bn-ink: #182332;
+  --bn-muted: #526073;
+  --bn-quiet: #eff3f7;
+  --bn-line: #dae1e9;
+  --bn-accent: #5140be;
+  --bn-tint: #eae7ff;
+  --bn-night: #1b2029;
+  --bn-mint: #47efad;
+  --bn-pass: #08674b;
+  --bn-fail: #ab3149;
+  --bn-focus: #4c39bf;
+  --bn-gap: 16px;
+  --bn-pad: clamp(16px, 2vw, 22px);
+  --bn-field: 12px;
+  --bn-card: 24px;
+  --bn-pill: 999px;
+  --bn-shadow: 0 8px 28px -18px rgb(29 44 69 / 30%);
+  --bn-speed: 150ms;
+}
+@media (prefers-reduced-motion: reduce) {
+  :root { --bn-speed: 0ms; }
+}
+@media (prefers-reduced-transparency: reduce) {
+  :root { --bn-glass: var(--bn-surface); }
+}
+@media (forced-colors: active) {
+  :root { --bn-focus: Highlight; }
+}
