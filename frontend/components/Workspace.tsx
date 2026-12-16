@@ -717,10 +717,20 @@ export function Workspace() {
         <div className="top-breadcrumb">
           <span>{selected?.organization ?? "Workspace"}</span><ChevronRight size={13}/><b>{sectionLabel(section)}</b>
         </div>
-        <div className="project">
-          {session && <select aria-label="Project" value={projectId} onChange={(e) => void openProject(e.target.value)}>
-            {session.projects.map((p) => <option key={p.id} value={p.id}>{p.name}</option>)}
-          </select>}
+        <div className="project toolbar-picker">
+          {session && <>
+            <select
+              aria-label="Project"
+              value={projectId}
+              onPointerDown={(e) => { e.currentTarget.dataset.pointer = "true"; }}
+              onKeyDown={(e) => { delete e.currentTarget.dataset.pointer; }}
+              onBlur={(e) => { delete e.currentTarget.dataset.pointer; }}
+              onChange={(e) => void openProject(e.target.value)}
+            >
+              {session.projects.map((p) => <option key={p.id} value={p.id}>{p.name}</option>)}
+            </select>
+            <ChevronDown size={14} aria-hidden="true" />
+          </>}
         </div>
         <div className="top-actions">
           <button
@@ -735,11 +745,14 @@ export function Workspace() {
             <span>Search runs</span>
             <kbd>âŒ˜ K</kbd>
           </button>
-          <div className="env">
+          <div className="env toolbar-picker">
             <i />
             <select
               aria-label="Environment"
               value={env}
+              onPointerDown={(e) => { e.currentTarget.dataset.pointer = "true"; }}
+              onKeyDown={(e) => { delete e.currentTarget.dataset.pointer; }}
+              onBlur={(e) => { delete e.currentTarget.dataset.pointer; }}
               onChange={(e) => setEnv(e.target.value as Environment)}
             >
               <option>Staging</option>
