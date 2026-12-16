@@ -107,6 +107,7 @@ from . import ai_views, draft_views
 
 urlpatterns += [
     path("api/v1/projects/<uuid:project_id>/ai/case-drafts", draft_views.generate),
+    path("api/v1/projects/<uuid:project_id>/ai/models", ai_views.models),
     path("api/v1/projects/<uuid:project_id>/ai/providers", ai_views.providers),
     path("api/v1/projects/<uuid:project_id>/ai/providers/configure", ai_views.save),
     path("api/v1/projects/<uuid:project_id>/ai/providers/<uuid:config_id>/test", ai_views.connection_test),

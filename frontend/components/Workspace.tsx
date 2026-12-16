@@ -1181,7 +1181,7 @@ export function Workspace() {
               </p>
             </section>
           )}
-          {section === "Settings" && selected && <AISettings project={selected.id} editable={selected.role === "maintainer"} />}
+          {section === "Settings" && selected && <AISettings key={selected.id} project={selected.id} editable={selected.role === "maintainer"} />}
           <footer>
             <span>
               <span className="footer-dot" />

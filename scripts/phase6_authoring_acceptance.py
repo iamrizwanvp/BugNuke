@@ -201,7 +201,6 @@ with sync_playwright() as p:
             click("Generate drafts")
             expect(q(".bn-generation [role=alert]")).to_contain_text("agent policy")
             click("Open settings")
-            q(".ai-provider-form [name=model]").fill(config.model)
             credential = q(".ai-provider-form [name=credential]")
             credential.wait_for(state="visible")
             try:
@@ -210,8 +209,17 @@ with sync_playwright() as p:
                 )
             except (Error, OSError, UnicodeError):
                 raise RuntimeError("Could not enter the test credential.") from None
+            click("Load models")
+            q(".ai-provider-form [name=model]").select_option(config.model, timeout=20000)
             click("Save provider")
+            expect(q(".ai-provider-form [name=credential_id]")).to_have_count(1)
+            expect(credential).to_have_count(0)
+            selector = q(".ai-provider-form select[name=provider]")
+            selector.select_option("openai")
             expect(credential).to_have_value("")
+            expect(q(".ai-provider-form [name=model]")).to_have_value("")
+            selector.select_option("gemini")
+            q(".ai-provider-form [name=model]").select_option(config.model, timeout=20000)
             click("Test connection")
             expect(q(".ai-provider-row:has(button)")).to_contain_text(
                 "Generation access has not been tested", timeout=20000

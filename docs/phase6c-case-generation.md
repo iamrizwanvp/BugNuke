@@ -3,7 +3,7 @@
 ## Generate a draft
 
 1. Configure an environment under **Settings**. Describe the application and add your own test roles. The role is a label in the proposed test, never an authorization grant.
-2. In **AI providers and policies**, save the provider and model. If you specify capabilities, include `text_generation`. Choose that configuration as the primary provider for **BUGNUKE** and save the policy. The ARTEMIS policy is independent.
+2. In **AI providers and policies**, select a provider. With a saved credential, the model list loads automatically. For a new key, enter it and choose **Load models**. Filter long lists by model ID, choose a model and click **Save provider**. If you specify capabilities, include `text_generation`. Select the saved model as the primary provider for **BUGNUKE** and save the policy. The ARTEMIS policy is independent.
 3. Open **Test repository → Generate with AI**. Enter the feature, select or type a role, and describe the scenarios to cover. Optionally pick an approved requirement from the project catalog.
 4. Check the steps, expected result and cited source. Deselect suggestions you do not want. **Save selected drafts** adds only selected cases to the repository.
 5. Open **Edit draft** to correct the steps, add custom columns or resolve a question. A reviewer or maintainer confirms the outcome against its source before approval.
@@ -12,7 +12,9 @@ The generator does not open the target application, invoke MCP tools, execute te
 
 ## Context and usage
 
-The Gemini **Test connection** button checks whether the provider lists the model. A listed model can still reject generation for a specific key. Verify generation with a small draft request before rolling out a policy. To change the active model, save the new provider and model, select it as the primary provider in the BUGNUKE policy and save the policy.
+**Load models** and **Test connection** read provider catalogs without generating content. Gemini results include models advertising `generateContent`. Other catalogs can include models intended for different tasks. A listed model can still reject generation for a specific key. Verify generation with a small draft request before rolling out a policy.
+
+Model lookup uses the signed-in maintainer's project and the selected provider endpoint. The browser can refer to a saved credential by ID and revision, but never receives its value. To use a different endpoint, select **Use a new API key**. When a compatible provider does not publish a catalog, choose **Enter a model ID manually**. Switching providers clears the previous input and selection. Saving a new model leaves existing agent policies unchanged.
 
 The authenticated POST route `/api/v1/projects/{project_id}/ai/case-drafts` requires a current environment revision and an author, reviewer or maintainer. The backend supplies the description, project type, environment label, selected role, feature, module, instructions, optional pinned requirement and up to five current confirmed memory rules ranked by feature words. Do not paste secrets into these free-text fields. Account emails, passwords, target URLs and provider credentials are excluded from the structured prompt inputs.
 

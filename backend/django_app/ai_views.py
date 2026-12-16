@@ -8,14 +8,21 @@ from .models import AIProviderConfig, AIUsageEvent, AIAgentPolicy
 from backend.secrets import cipher
 from backend.errors import HTTPException
 from backend.ai_usage import totals
-from backend.provider_adapters import probe_provider, ProviderAdapterError
+from backend.ai_contracts import ProviderKind
+from backend.model_catalog import list_models
+from backend.provider_adapters import ProviderAdapterError
 
-class ProviderInput(BaseModel):
-    id: str | None = None
-    provider: str = Field(min_length=1, max_length=40)
-    model: str = Field(min_length=1, max_length=200)
+class ModelLookup(BaseModel):
+    provider: ProviderKind
     endpoint: str | None = Field(default=None, max_length=2048)
     credential: SecretStr | None = None
+    credential_id: UUID | None = None
+    credential_revision: int | None = Field(default=None, ge=1)
+
+
+class ProviderInput(ModelLookup):
+    id: str | None = None
+    model: str = Field(min_length=1, max_length=200)
     capabilities: list[str] = Field(default_factory=list, max_length=20)
     agent: str = Field(default="bugnuke", min_length=1, max_length=80)
 
@@ -37,12 +44,45 @@ def providers(request, response, user, principal, data, project_id):
             latest.setdefault(str(row.id), row)
         return [{"id": str(row.id), "revision": row.revision, "provider": row.provider, "model": row.model, "definition": {**row.definition, "credential_configured": row.credential is not None}} for row in latest.values()]
 
+def saved_credential(scoped, data):
+    if data.credential_id is None:
+        return None
+    row = AIProviderConfig.objects.filter(
+        project_id=scoped, id=data.credential_id
+    ).order_by("-revision").first()
+    if (
+        data.credential or not row or not row.credential
+        or row.revision != data.credential_revision
+        or row.provider != data.provider
+        or (row.definition.get("endpoint") or "") != (data.endpoint or "")
+    ):
+        raise HTTPException(409, "Select a current credential for this provider and endpoint.")
+    return bytes(row.credential)
+
+
+@endpoint(["POST"], ModelLookup, project=True)
+def models(request, response, user, principal, data, project_id):
+    with project_transaction(principal, "maintainer") as scoped:
+        encrypted = saved_credential(scoped, data)
+    try:
+        key = cipher().decrypt(encrypted).decode() if encrypted else (
+            data.credential.get_secret_value() if data.credential else ""
+        )
+        return {"models": list_models(data.provider, data.endpoint, key)}
+    except ProviderAdapterError as error:
+        raise HTTPException(422, str(error)) from None
+    except Exception:
+        raise HTTPException(502, "Could not load models for this provider.") from None
+
+
 @endpoint(["PUT"], ProviderInput, project=True)
 def save(request, response, user, principal, data, project_id):
     with project_transaction(principal, "maintainer") as scoped:
         config_id = data.id or str(uuid4())
         current = AIProviderConfig.objects.filter(project_id=scoped, id=config_id).aggregate(Max("revision"))["revision__max"] or 0
-        credential = cipher().encrypt(data.credential.get_secret_value().encode()) if data.credential else None
+        credential = saved_credential(scoped, data)
+        if data.credential:
+            credential = cipher().encrypt(data.credential.get_secret_value().encode())
         definition = {"endpoint": data.endpoint, "capabilities": data.capabilities, "agent": data.agent}
         row = AIProviderConfig.objects.create(project_id=scoped, id=config_id, revision=current + 1, provider=data.provider, model=data.model, definition=definition, credential=credential)
         return {"id": str(row.id), "revision": row.revision, "provider": row.provider, "model": row.model, "credential_configured": credential is not None}
@@ -53,16 +93,15 @@ def connection_test(request, response, user, principal, data, project_id, config
         row = AIProviderConfig.objects.filter(project_id=scoped, id=config_id).order_by("-revision").first()
         if not row:
             raise HTTPException(404, "AI provider configuration unavailable.")
-        if row.credential is None:
-            return {"status": "not_tested", "provider": row.provider, "model": row.model, "message": "No provider credential is configured."}
         try:
-            key = cipher().decrypt(bytes(row.credential)).decode()
-            result = probe_provider(row.provider, row.model, row.definition.get("endpoint"), key)
-            if row.provider != "anthropic":
-                message = ("Model listed. Generation access has not been tested." if result["model_found"]
-                           else "Provider connected but the model was not listed. Check the model name.")
-                return {"status": "connected", "provider": row.provider, "model": row.model, **result, "message": message}
-            return {"status": "passed", "provider": row.provider, "model": row.model, **result, "message": "Model responded to a test request."}
+            key = cipher().decrypt(bytes(row.credential)).decode() if row.credential else ""
+            names = list_models(row.provider, row.definition.get("endpoint"), key)
+            name = row.model.removeprefix("models/") if row.provider == "gemini" else row.model
+            found = name in names
+            message = ("Model listed. Generation access has not been tested." if found
+                       else "Model unavailable in this list. Choose a listed model or check the model ID.")
+            return {"status": "connected" if found else "unlisted", "model_found": found,
+                    "models_seen": len(names), "provider": row.provider, "model": row.model, "message": message}
         except ProviderAdapterError as error:
             return {"status": "not_tested", "provider": row.provider, "model": row.model, "message": str(error)}
         except Exception:

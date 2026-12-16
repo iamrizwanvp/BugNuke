@@ -27,7 +27,7 @@ BASES = {
 }
 
 
-def completion_url(provider, model, endpoint, local_only):
+def provider_base(provider, endpoint, local_only=False):
     base = (endpoint or BASES.get(provider, "")).rstrip("/")
     if provider == "ollama" and not base.endswith("/v1"):
         base += "/v1"
@@ -49,6 +49,11 @@ def completion_url(provider, model, endpoint, local_only):
         or (base != BASES.get(provider) and base not in allowed)
     ):
         raise ValueError("Use a default provider URL or an approved endpoint.")
+    return base
+
+
+def completion_url(provider, model, endpoint, local_only):
+    base = provider_base(provider, endpoint, local_only)
     if provider == "gemini":
         return (
             base

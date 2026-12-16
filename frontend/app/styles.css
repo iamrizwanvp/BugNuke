@@ -1231,7 +1231,25 @@ h2{font-weight:700}
 .ai-settings .ai-provider-form fieldset{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:15px;width:100%;min-width:0;border:0;padding:0;margin:0;grid-column:1/-1}
 .ai-settings .ai-provider-form fieldset h3,.ai-settings .ai-provider-form fieldset button{grid-column:1/-1}
 .ai-settings .ai-provider-form fieldset label{display:grid;gap:7px;font-size:13px;font-weight:650;color:#3b4352}
-@media(max-width:760px){.settings-page{padding:18px!important;gap:14px}.environment-settings,.api-settings{padding:18px!important}.environment-settings fieldset,.api-settings>form fieldset,.ai-settings .ai-provider-form fieldset{grid-template-columns:1fr}.environment-settings fieldset label:first-child,.api-settings>form fieldset label:first-child{grid-column:auto}.settings-page>h2{font-size:23px}}
+.ai-settings,.ai-settings .ai-provider-form fieldset label,.ai-settings .ai-provider-row span{min-width:0;overflow-wrap:anywhere}
+
+.ai-settings .ai-provider-form fieldset :is(input,select){width:100%;min-width:0;min-height:44px;font-size:14px}
+.ai-settings .ai-provider-form h3{margin:0;font-size:17px}
+.ai-settings .ai-provider-form select{cursor:pointer;text-overflow:ellipsis}
+@media(forced-colors:none){.ai-settings .ai-provider-form select[data-pointer]:focus{outline:none;box-shadow:none;background-color:#f5f6fb}}
+.ai-settings .ai-provider-row{display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:12px;padding:12px 0;border-bottom:1px solid #e6e8f0}
+.ai-settings .ai-provider-row span{display:grid;gap:5px;flex:1 1 260px}
+.ai-settings .ai-provider-row small{color:#526073;font-size:13px}
+.ai-settings .ai-provider-row button{min-height:44px}
+.ai-settings .model-wide{grid-column:1/-1;overflow-wrap:anywhere}
+.ai-settings .model-tools{display:flex;align-items:center;gap:10px 14px;flex-wrap:wrap}
+.ai-settings .model-tools button{display:inline-flex;gap:8px;align-items:center;min-height:44px}
+.ai-settings .model-tools small{font-size:13px;color:#526073;flex:1 1 200px}
+.ai-settings .model-tools .model-error{color:#ab3149}
+.ai-settings button:disabled{opacity:.65;cursor:not-allowed}
+.ai-settings .ai-provider-form fieldset>button.primary{justify-self:start;min-height:44px}
+@media(max-width:520px){.ai-settings .ai-provider-form fieldset>button.primary{justify-self:stretch}}
+@media(max-width:760px){.settings-page{padding:18px!important;gap:14px}.environment-settings,.api-settings{padding:18px!important}.environment-settings fieldset,.api-settings>form fieldset,.ai-settings .ai-provider-form fieldset{grid-template-columns:minmax(0,1fr)}.environment-settings fieldset label:first-child,.api-settings>form fieldset label:first-child{grid-column:auto}.settings-page>h2{font-size:23px}}
 
 /* Shared project and environment controls: compact, calm, and always available. */
 .toolbar-picker{position:relative;display:flex;align-items:center;gap:0;height:38px;min-width:0;border:1px solid transparent;border-radius:11px;background:#f4f5f9;color:#414a5a;transition:background-color .15s ease,border-color .15s ease}
