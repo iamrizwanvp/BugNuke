@@ -65,7 +65,7 @@ export function EnvironmentSettings({
     }
   }
   return (
-    <section>
+    <section className="settings-section environment-settings">
       <h2>{environment} environment</h2>
       {error && (
         <p role="status" className="hint">

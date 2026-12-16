@@ -825,7 +825,7 @@ export function Workspace() {
             </div>
           )}
           {(section === "Test runs" || section === "Test library") && (
-            <section className="panel full">
+            <section className="panel full settings-page">
               {section === "Test runs" && <div className="execution-engines">{engines.map(m => <button key={m} onClick={() => setModule(m)} aria-pressed={module === m}><EngineIcon engine={m}/><span><b>{m}</b><small>{engineInfo[m].tool}</small></span></button>)}</div>}
               {section === "Test runs" && <div className="panel-title execution-title"><div><h2>Recent executions</h2><small>Recorded results remain linked to their case revision</small></div></div>}
               <div className="tabs" aria-label="Filter by module">
