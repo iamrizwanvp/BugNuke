@@ -168,6 +168,19 @@ def complete(project_id, policy, prompt, count):
         raise HTTPException(502, str(exc)) from None
 
 
+def lock_generation(project_id):
+    with connection.cursor() as cursor:
+        cursor.execute(
+            "SELECT pg_try_advisory_xact_lock(hashtextextended(%s, 0))",
+            [f"ai:bugnuke:{project_id}"],
+        )
+        if not cursor.fetchone()[0]:
+            raise HTTPException(
+                409,
+                "Another generation is running for this project. Try again shortly.",
+            )
+
+
 @endpoint(["POST"], drafting.DraftRequest, project=True)
 def generate(request, response, user, principal, data, project_id):
     with project_transaction(principal, "author", "reviewer", "maintainer") as scoped:
@@ -190,18 +203,15 @@ def generate(request, response, user, principal, data, project_id):
                 409,
                 "Select a primary provider and save a BUGNUKE agent policy in Settings.",
             )
-        with connection.cursor() as cursor:
-            cursor.execute(
-                "SELECT pg_try_advisory_xact_lock(hashtextextended(%s, 0))",
-                [f"ai:bugnuke:{scoped}"],
-            )
-            if not cursor.fetchone()[0]:
-                raise HTTPException(
-                    409,
-                    "Another generation is running for this project. Try again shortly.",
-                )
+        lock_generation(scoped)
+        pages = []
+        navigation_units = 0
+        if data.exploration_id:
+            from .exploration import consume
+
+            pages, navigation_units = consume(scoped, principal, data, policy)
         rules = reviewed_rules(scoped, data)
-        prompt = drafting.make_prompt(data, target.profile, rules)
+        prompt = drafting.make_prompt(data, target.profile, rules, pages)
         result = complete(scoped, policy, prompt, data.count)
 
     # The provider consumed tokens even if its output fails the draft schema.
@@ -211,6 +221,8 @@ def generate(request, response, user, principal, data, project_id):
         "model": result.model,
         "policy_revision": policy.revision,
         "rule_count": len(rules),
+        "observations": pages,
+        "navigation_units": navigation_units,
         "input_units": result.input_units,
         "output_units": result.output_units,
     }

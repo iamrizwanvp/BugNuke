@@ -207,6 +207,20 @@ class RunnerPairing(models.Model):
         db_table = "runner_pairing"
 
 
+class BrowserExploration(models.Model):
+    id = models.UUIDField(primary_key=True)
+    project_id = models.UUIDField()
+    user_id = models.UUIDField()
+    runner_id = models.UUIDField()
+    expires_at = models.DateTimeField()
+    state = models.TextField()
+    data = models.JSONField()
+
+    class Meta:
+        managed = False
+        db_table = "browser_exploration"
+
+
 class Runner(models.Model):
     pk = models.CompositePrimaryKey("project_id", "id")
     project = models.ForeignKey(Project, on_delete=models.DO_NOTHING)

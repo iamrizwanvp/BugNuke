@@ -1,0 +1,301 @@
+"""Visible authoring and paired MCP test on a disposable local BUGNUKE instance."""
+
+import argparse
+import json
+import secrets
+import subprocess
+import sys
+import tempfile
+import threading
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+from pathlib import Path
+from urllib.parse import parse_qs
+from uuid import uuid4
+
+
+class Portal(BaseHTTPRequestHandler):
+    def log_message(self, *_):
+        pass
+
+    def html(self, content, cookie=False):
+        self.send_response(200)
+        self.send_header("Content-Type", "text/html")
+        if cookie:
+            self.send_header("Set-Cookie", "access=fixture; HttpOnly; Path=/")
+        self.end_headers()
+        self.wfile.write(
+            ("<style>body{margin:6%;font:22px system-ui}</style>" + content).encode()
+        )
+
+    def do_GET(self):
+        self.server.seen.append(self.path)
+        if self.path == "/login":
+            self.html(
+                '<form method="post"><input type=email name=email><input type=password name=password>'
+                "<button type=submit>Sign in</button></form>"
+            )
+        elif self.headers.get("Cookie") != "access=fixture":
+            self.send_error(403)
+        elif self.path == "/":
+            self.html(
+                '<h1>Warehouse</h1><a href="/orders">Orders</a>'
+                '<a href="/delete">Delete</a><a href="https://example.invalid">External</a>'
+                '<h2>hidden@example.com</h2><input value="private">'
+            )
+        elif self.path == "/orders":
+            self.html("<h1>Order approvals</h1><button>Review order</button>")
+        else:
+            self.send_error(404)
+
+    def do_POST(self):
+        fields = parse_qs(self.rfile.read(int(self.headers["Content-Length"])).decode())
+        if self.path == "/login" and fields == {
+            "email": ["lead@example.com"],
+            "password": [self.server.password],
+        }:
+            self.html("<h1>Welcome</h1>", True)
+        else:
+            self.send_error(403)
+
+
+class FixtureModel(BaseHTTPRequestHandler):
+    def do_POST(self):
+        body = json.loads(self.rfile.read(int(self.headers["Content-Length"])))
+        prompt = body["messages"][0]["content"]
+        assert all(
+            v not in prompt
+            for v in ("@example.com", "/delete", "External", "private", "http://")
+        )
+        if "one-based" in prompt:
+            assert "Orders" in prompt
+            result = {"link": 1}
+        else:
+            assert "Review order" in prompt and "browser_observations" in prompt
+            result = {
+                "cases": [
+                    {
+                        "title": "Review order approval",
+                        "given": "An order awaits review",
+                        "when": "Select Review order",
+                        "then": "Approval details appear",
+                        "question": "Which fields require review?",
+                        "rule_number": 0,
+                        "steps": [
+                            {
+                                "action": "Select Review order",
+                                "expected": "View approval details",
+                            }
+                        ],
+                    }
+                ]
+            }
+        self.send_response(200)
+        self.end_headers()
+        self.wfile.write(
+            json.dumps(
+                {"choices": [{"message": {"content": json.dumps(result)}}]}
+            ).encode()
+        )
+
+
+def verify(args, folder, portal):
+    from playwright.sync_api import expect, sync_playwright
+
+    origin = f"http://127.0.0.1:{portal.server_port}"
+    base = f"http://127.0.0.1:{args.disposable_port}"
+    with sync_playwright() as p:
+        browser = p.chromium.launch(
+            headless=False,
+            slow_mo=110,
+            args=["--disable-gpu", "--single-process", "--disable-software-rasterizer"],
+        )
+        page = browser.new_page(viewport={"width": 1440, "height": 950})
+        page.set_default_timeout(15000)
+        api = page.request
+        auth = api.post(
+            base + "/api/v1/auth/register",
+            data={
+                "email": f"{uuid4()}@example.com",
+                "password": secrets.token_urlsafe(20),
+                "name": "Case reviewer",
+                "organization": "Warehouse " + secrets.token_hex(4),
+            },
+        ).json()
+        csrf = {"x-csrf-token": auth["csrf"]}
+        project = api.get(base + "/api/v1/auth/session").json()["projects"][0]["id"]
+        prefix = base + "/api/v1/projects/" + project
+
+        def put(path, data):
+            response = api.put(prefix + path, headers=csrf, data=data)
+            assert response.ok, (path, response.status)
+            return response.json()
+
+        put(
+            "/environments",
+            {
+                "name": "QA",
+                "base_url": origin,
+                "profile": {
+                    "project_type": "Warehouse",
+                    "description": "Dispatch approvals",
+                    "login_url": origin + "/login",
+                    "accounts": [
+                        {
+                            "id": str(uuid4()),
+                            "email": "lead@example.com",
+                            "password": portal.password,
+                            "role": "Dispatch lead",
+                        }
+                    ],
+                },
+            },
+        )
+        model = {"provider": "ollama", "model": "fixture"}
+        if args.gemini_key_file:
+            model = {
+                "provider": "gemini",
+                "model": args.model,
+                "credential": args.gemini_key_file.read_text(
+                    encoding="utf-8-sig"
+                ).strip(),
+            }
+        provider = put("/ai/providers/configure", model)
+        put(
+            "/ai/policies/configure",
+            {
+                "agent": "bugnuke",
+                "provider_config_id": provider["id"],
+                "allowed_tools": [
+                    "browser_login",
+                    "browser_snapshot",
+                    "browser_navigate",
+                ],
+            },
+        )
+        token = api.post(prefix + "/runners/pairing-tokens", headers=csrf).json()[
+            "token"
+        ]
+        paired = api.post(
+            prefix + "/runners/pair",
+            data={
+                "token": token,
+                "instance_id": str(uuid4()),
+                "name": "QA workstation",
+                "protocol": 1,
+                "platform": "windows" if sys.platform == "win32" else "linux",
+            },
+        ).json()
+        identity = folder / "identity.json"
+        identity.touch(mode=0o600)
+        identity.write_text(json.dumps({**paired, "project": project, "server": base}))
+        worker = subprocess.Popen(
+            [
+                sys.executable,
+                "-m",
+                "runner.explore",
+                "--state-dir",
+                str(folder),
+                "--origin",
+                origin,
+                "--path",
+                "/",
+                "--path",
+                "/orders",
+                "--login-path",
+                "/login",
+                "--once",
+            ]
+        )
+        try:
+            page.goto(base)
+
+            def click(name):
+                page.get_by_role("button", name=name, exact=True).click()
+
+            click("Test repository")
+            page.locator("select[aria-label=Environment]").select_option(label="QA")
+            click("Generate with AI")
+            q = page.locator
+            q(".bn-generation [name=feature]").fill("Orders approval")
+            q(".bn-generation [name=instructions]").fill(
+                "Review an order from the Orders page."
+            )
+            q(".bn-generation [name=count]").select_option("1")
+            explore = page.get_by_label("Explore with Playwright")
+            explore.focus()
+            explore.press("Space")
+            expect(explore).to_be_checked()
+            page.get_by_label("Paired runner").select_option(label="QA workstation")
+            page.get_by_label("Sign in as").select_option(index=1)
+            for width in (1440, 768, 390, 320, 390):
+                page.set_viewport_size({"width": width, "height": 950})
+                page.wait_for_timeout(180)
+                assert page.evaluate("""() => [document.documentElement, ...document.querySelectorAll(
+                  'dialog[open],.bn-generation,.bn-explore')].every(e=>e.scrollWidth<=e.clientWidth+1)"""), (
+                    width
+                )
+                if args.output:
+                    page.screenshot(path=str(args.output / f"explore-{width}.png"))
+            page.get_by_role("button", name="Explore and generate").hover()
+            click("Explore and generate")
+            q(".bn-preview h3, .bn-generation [role=alert]").first.wait_for(
+                timeout=150000
+            )
+            if q(".bn-generation [role=alert]").count():
+                raise AssertionError(q(".bn-generation [role=alert]").inner_text())
+            q(".bn-preview .bn-explore summary").click()
+            expect(q(".bn-preview .bn-explore")).to_contain_text("Review order")
+            expect(q(".bn-preview .bn-explore")).to_contain_text(
+                "Suggested memory note"
+            )
+            expect(q(".bn-preview .bn-explore")).not_to_contain_text(
+                "hidden@example.com"
+            )
+            expect(q(".bn-question")).to_be_visible()
+            assert portal.seen == ["/login", "/", "/orders"], portal.seen
+            assert worker.wait(timeout=10) == 0
+            if args.output:
+                page.screenshot(path=str(args.output / "preview.png"))
+            title = q(".bn-preview article label").first.inner_text().strip()
+            page.set_viewport_size({"width": 1440, "height": 950})
+            click("Save selected drafts (1)")
+            expect(q(".bn-library")).to_be_visible()
+            expect(q(".bn-generation")).to_have_count(0)
+            page.reload()
+            click("Test repository")
+            expect(q(".bn-library")).to_contain_text(title)
+            print(
+                "PASS",
+                model["provider"],
+                "visible login, MCP navigation, review and save",
+                portal.seen,
+            )
+        finally:
+            portal.shutdown()
+            print("Requested paths", portal.seen)
+            if worker.poll() is None:
+                worker.terminate()
+                worker.wait()
+            browser.close()
+
+
+if __name__ == "__main__":
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--serve-fixture-model", action="store_true")
+    parser.add_argument("--disposable-port", type=int)
+    parser.add_argument("--output", type=Path)
+    parser.add_argument("--gemini-key-file", type=Path)
+    parser.add_argument("--model", default="gemini-3.1-flash-lite")
+    args = parser.parse_args()
+    if args.serve_fixture_model:
+        ThreadingHTTPServer(("127.0.0.1", 11434), FixtureModel).serve_forever()
+    if not args.disposable_port:
+        parser.error("Specify a disposable local instance.")
+    with (
+        tempfile.TemporaryDirectory() as state,
+        ThreadingHTTPServer(("127.0.0.1", 0), Portal) as portal,
+    ):
+        portal.password = secrets.token_urlsafe(18)
+        portal.seen = []
+        threading.Thread(target=portal.serve_forever, daemon=True).start()
+        verify(args, Path(state), portal)

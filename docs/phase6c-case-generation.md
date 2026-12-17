@@ -8,7 +8,7 @@
 4. Check the steps, expected result and cited source. Deselect suggestions you do not want. **Save selected drafts** adds only selected cases to the repository.
 5. Open **Edit draft** to correct the steps, add custom columns or resolve a question. A reviewer or maintainer confirms the outcome against its source before approval.
 
-The generator does not open the target application, invoke MCP tools, execute tests, approve changes or promote project memory. Browser exploration is a separate milestone.
+By default the generator uses project context only. Maintainers can opt into [Phase 6D browser exploration](phase6d-browser-exploration.md) for Web UI cases. Both paths require review and explicit saving.
 
 ## Context and usage
 

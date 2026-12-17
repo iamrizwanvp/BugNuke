@@ -88,6 +88,134 @@ class GenerationTests(unittest.TestCase):
         self.assertEqual(saved.status_code, 200)
         return saved.json()
 
+    def explorer(self, tools):
+        self.policy(allowed_tools=tools)
+        runners = self.path + "/runners"
+        token = self.client.post(runners + "/pairing-tokens").json()["token"]
+        paired = self.client.post(
+            runners + "/pair",
+            json={
+                "token": token,
+                "instance_id": str(uuid4()),
+                "name": "Test explorer",
+                "protocol": 1,
+                "platform": "windows",
+            },
+        ).json()
+        self.explore = self.ai + "/explorations"
+        self.start = {"draft": self.form, "runner_id": paired["runner_id"]}
+        self.worker = runners + "/" + paired["runner_id"] + "/explore"
+        self.auth = {"authorization": "Bearer " + paired["credential"]}
+        self.poll = {"origin": "https://qa.example.com"}
+        self.assertEqual(self.claim(), {})
+
+    def claim(self):
+        return self.client.post(self.worker, headers=self.auth, json=self.poll).json()
+
+    def step(self, job, index, links):
+        return self.client.post(
+            self.worker + "/" + job,
+            headers=self.auth,
+            json={
+                "index": index,
+                "observation": {"controls": ["Search orders"], "links": links},
+            },
+        )
+
+    @patch("backend.ai_generation.send_json")
+    def test_browser_plans_one_link_and_consumes_only_matching_observations(
+        self, transport
+    ):
+        self.explorer(["browser_snapshot", "browser_navigate"])
+        created = self.client.post(self.explore, json=self.start)
+        self.assertEqual(created.status_code, 200, created.text)
+        job = created.json()["id"]
+        claimed = self.claim()
+        self.assertEqual(claimed["id"], job)
+        self.assertNotIn("login", claimed)
+        self.assertEqual(self.claim(), {})
+        transport.return_value = {"choices": [{"message": {"content": '{"link":1}'}}]}
+        self.assertEqual(self.step(job, 0, ["Orders"]).json(), {"link": 1})
+        self.assertEqual(self.step(job, 0, []).status_code, 409)
+        self.assertEqual(self.step(job, 1, []).json(), {"link": 0})
+        self.assertEqual(
+            self.client.get(self.explore + "/" + job).json()["state"], "complete"
+        )
+        draft = dict(self.form, exploration_id=job)
+        self.assertEqual(
+            self.client.post(self.url, json=dict(draft, role="Different")).status_code,
+            409,
+        )
+        transport.return_value = response()
+        preview = self.client.post(self.url, json=draft).json()
+        self.assertEqual(len(preview["observations"]), 2)
+        self.assertEqual(preview["observations"][0]["followed"], "Orders")
+        self.assertGreater(preview["navigation_units"], 0)
+        self.assertTrue(preview["cases"][0]["question"])
+        self.assertFalse(preview["cases"][0]["approved"])
+        self.assertIn("Search orders", str(transport.call_args))
+        for private in (
+            "private@example.com",
+            "fixture-password",
+            "https://qa.example.com",
+        ):
+            self.assertNotIn(private, str(transport.call_args_list))
+        self.assertEqual(self.client.post(self.url, json=draft).status_code, 404)
+
+    @patch("backend.ai_generation.send_json")
+    def test_cancel_while_model_is_planning(self, transport):
+        from concurrent.futures import ThreadPoolExecutor
+
+        self.explorer(["browser_snapshot", "browser_navigate"])
+        self.client.post(self.explore, json=self.start)
+        job = self.claim()["id"]
+
+        def cancel_during_call(*_):
+            with ThreadPoolExecutor(max_workers=1) as pool:
+                cancelled = pool.submit(
+                    self.client.post, self.explore + "/" + job + "/cancel", json={}
+                ).result(timeout=5)
+            self.assertEqual(cancelled.status_code, 200)
+            return {"choices": [{"message": {"content": '{"link":1}'}}]}
+
+        transport.side_effect = cancel_during_call
+        self.assertEqual(self.step(job, 0, ["Orders"]).json(), {"link": 0})
+        transport.assert_called_once()
+        self.assertEqual(self.client.get(self.explore + "/" + job).status_code, 404)
+
+    @patch("backend.ai_generation.send_json")
+    def test_browser_permissions_cancel_revocation_and_invalid_link(self, transport):
+        tools = ["browser_snapshot", "browser_navigate"]
+        self.explorer([])
+        self.assertEqual(
+            self.client.post(self.explore, json=self.start).status_code, 409
+        )
+        self.policy(allowed_tools=tools)
+        self.assertEqual(self.client.post(self.worker, json=self.poll).status_code, 401)
+        job = self.client.post(self.explore, json=self.start).json()["id"]
+        self.assertEqual(
+            self.client.post(self.explore, json=self.start).status_code, 409
+        )
+        self.client.post(self.explore + "/" + job + "/cancel", json={})
+        self.assertEqual(self.claim(), {})
+        self.assertEqual(self.step(job, 0, []).status_code, 409)
+        self.client.post(self.explore, json=self.start)
+        job = self.claim()["id"]
+        self.policy(allowed_tools=tools)
+        self.assertEqual(self.step(job, 0, ["Orders"]).json(), {"link": 0})
+        transport.assert_not_called()
+        self.client.post(self.explore, json=self.start)
+        job = self.claim()["id"]
+        transport.return_value = {"choices": [{"message": {"content": '{"link":7}'}}]}
+        self.assertEqual(self.step(job, 0, ["Orders"]).json(), {"link": 0})
+        self.assertEqual(
+            self.client.get(self.explore + "/" + job).json()["state"], "failed"
+        )
+        self.client.post(self.explore, json=self.start)
+        job = self.claim()["id"]
+        self.client.post(self.worker.removesuffix("/explore") + "/revoke")
+        self.assertEqual(self.step(job, 0, []).status_code, 401)
+
     @patch("backend.ai_generation.send_json")
     def test_scoped_preview_then_explicit_save(self, transport):
         self.policy()

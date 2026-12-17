@@ -147,6 +147,20 @@ dialog:has(.bn-generation) .icon { width: 44px; height: 44px; padding: 0; flex-s
   border-radius: 16px; background: #f1efff; color: #48369f; font-size: 14px;
 }
 .bn-scope span { margin-left: auto; }
+.bn-generation .bn-explore {
+  background: #f1f4fa;
+  border-radius: 18px;
+  padding: 4px 16px;
+  overflow-wrap: anywhere;
+  min-width: 0;
+}
+.bn-generation .bn-explore .bn-check { margin: 0; cursor: pointer; flex-wrap: nowrap; gap: 7px; }
+@media (max-width: 380px) {
+  .bn-generation .bn-explore .bn-check svg { display: none; }
+}
+.bn-generation .bn-explore .bn-grid, .bn-generation .bn-explore p { margin: 6px 0 14px; }
+.bn-generation .bn-explore summary { cursor: pointer; }
+.bn-generation input[readonly] { background: #eef2f7; }
 .bn-generation form[hidden] { display: none; }
 .bn-generation .bn-actions { margin-top: 4px; }
 .bn-generation .bn-grid p { font-size: 13px; }

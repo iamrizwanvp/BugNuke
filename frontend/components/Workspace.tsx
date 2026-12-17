@@ -1226,7 +1226,7 @@ export function Workspace() {
           {notice && <p role="alert">{notice}</p>}
           <fieldset className="editor-fields" disabled={saving}>
             {sheet.type === "generate" && selected && (
-              <GenerateCases project={projectId} name={selected.name} target={target}
+              <GenerateCases key={projectId + env} canExplore={selected.role === "maintainer"} project={projectId} name={selected.name} target={target}
                 environment={env} engine={module === "All" ? "Web UI" : module}
                 catalog={catalog} setSaving={setSaving}
                 settings={() => { setSheet(null); navigate("Settings"); }}

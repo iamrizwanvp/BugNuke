@@ -1,13 +1,18 @@
 "use client";
-import { useEffect, useState, type FormEvent } from "react";
-import { Sparkles, ArrowRight, BookOpenCheck } from "lucide-react";
+import { useEffect, useRef, useState, type FormEvent } from "react";
+import { Sparkles, ArrowRight, BookOpenCheck, MonitorPlay } from "lucide-react";
 import { request } from "../lib/api";
 import type { CaseSpec } from "../lib/business-cases";
 import { refValue, parseRef, type CatalogItem } from "../lib/catalog";
 import { engines, type Engine, type Environment } from "../lib/workspace";
 import type { Target } from "./EnvironmentSettings";
 
+type Runner = {id:string; name:string; capabilities:string[]; revoked_at:string|null; last_seen:string|null};
+type Page = {controls:string[]; links:string[]; followed?:string};
+type Exploration = {state:string; pages:Page[]; error?:string};
 type Preview = {
+  observations?: Page[];
+  navigation_units?: number;
   cases: CaseSpec[];
   provider: string;
   model: string;
@@ -18,6 +23,7 @@ type Preview = {
 };
 
 type Props = {
+  canExplore: boolean;
   project: string;
   name: string;
   target?: Target;
@@ -30,7 +36,7 @@ type Props = {
   setSaving: (value: boolean) => void;
 };
 
-export function GenerateCases({project, name, target, environment, engine, catalog, settings, onSaved, finish, setSaving}: Props) {
+export function GenerateCases({project, name, target, environment, engine, catalog, settings, onSaved, finish, setSaving, canExplore}: Props) {
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
   const [preview, setPreview] = useState<Preview>();
@@ -39,6 +45,31 @@ export function GenerateCases({project, name, target, environment, engine, catal
   const roles = Array.from(new Set(target?.profile?.accounts.map(a => a.role) ?? []));
   const requirements = catalog.filter(item => item.kind === "requirement" && item.approved);
   const path = "/projects/" + project;
+  const [module, setModule] = useState<string>(engine);
+  const [explore, setExplore] = useState(false);
+  const [runners, setRunners] = useState<Runner[]>([]);
+  const [account, setAccount] = useState("");
+  const [role, setRole] = useState(roles[0] ?? "");
+  const [progress, setProgress] = useState("");
+  const active = useRef<AbortController | null>(null);
+  const accounts = target?.profile?.accounts ?? [];
+  useEffect(() => () => active.current?.abort(), []);
+  useEffect(() => {
+    if (!explore || busy || preview) return;
+    let stopped = false;
+    async function refresh() {
+      try {
+        const list = await request<Runner[]>(path + "/runners");
+        if (!stopped) setRunners(list.filter(r => !r.revoked_at && r.capabilities.includes("playwright_mcp")
+          && r.last_seen && Date.parse(r.last_seen) > Date.now() - 45000));
+      } catch {
+        if (!stopped) setError("Could not load runners. Check your connection.");
+      }
+    }
+    void refresh();
+    const timer = window.setInterval(refresh, 5000);
+    return () => { stopped = true; window.clearInterval(timer); };
+  }, [path, explore, busy, preview]);
   useEffect(() => {
     if (preview) document.querySelector(".bn-preview h3")?.scrollIntoView({block:"nearest"});
   }, [preview]);
@@ -49,19 +80,47 @@ export function GenerateCases({project, name, target, environment, engine, catal
     const values = new FormData(event.currentTarget);
     setError("");
     setBusy(true);
+    const controller = new AbortController();
+    active.current = controller;
+    let session = "";
     try {
-      const result = await request<Preview>(path + "/ai/case-drafts", {
+      const draft = {
         environment, environment_revision: target.revision,
         feature: values.get("feature"), engine: values.get("engine"),
-        instructions: values.get("instructions"), role: values.get("role"),
+        instructions: values.get("instructions"), role,
         count: Number(values.get("count")), requirement: parseRef(String(values.get("requirement") || "")),
-      }, "POST");
+      };
+      let exploration_id: string | undefined;
+      if (explore) {
+        setProgress("Waiting for the paired runner…");
+        const started = await request<{id:string}>(path + "/ai/explorations", {
+          runner_id: values.get("runner"), account_id: account || null, draft,
+        }, "POST");
+        exploration_id = started.id;
+        session = path + "/ai/explorations/" + started.id;
+        while (!controller.signal.aborted) {
+          await new Promise(resolve => setTimeout(resolve, 1200));
+          if (controller.signal.aborted) return;
+          const status = await request<Exploration>(session);
+          if (status.state === "failed") throw new Error(status.error || "Exploration stopped.");
+          if (status.state === "complete") break;
+          if (status.state === "running") setProgress("Exploring in Chromium · " + status.pages.length + " of up to 3 pages inspected");
+        }
+        if (controller.signal.aborted) return;
+        setProgress("");
+      }
+      const result = await request<Preview>(path + "/ai/case-drafts", {...draft, exploration_id}, "POST");
+      session = "";
+      if (controller.signal.aborted) return;
       setPreview(result);
       setSelected(result.cases.map(c => c.id));
       setSaved([]);
     } catch (e) {
-      setError(e instanceof Error ? e.message : "Could not generate drafts. Retry with the same instructions.");
+      if (!controller.signal.aborted) setError(e instanceof Error ? e.message : "Could not generate drafts. Retry with the same instructions.");
     } finally {
+      if (session) await request(session + "/cancel", {}, "POST").catch(() => undefined);
+      setProgress("");
+      active.current = null;
       setBusy(false);
     }
   }
@@ -97,10 +156,10 @@ export function GenerateCases({project, name, target, environment, engine, catal
       <form hidden={!!preview} onSubmit={generate}>
         <fieldset disabled={busy} className="bn-grid">
           <label>Testing module
-            <select name="engine" defaultValue={engine}>{engines.map(e => <option key={e}>{e}</option>)}</select>
+            <select name="engine" value={module} onChange={e => { setModule(e.target.value); setExplore(false); setAccount(""); }}>{engines.map(e => <option key={e}>{e}</option>)}</select>
           </label>
           <label>Test role
-            <input name="role" required maxLength={160} list="draft-roles" defaultValue={roles[0]} placeholder="Choose or enter a role"/>
+            <input name="role" required maxLength={160} list="draft-roles" value={role} readOnly={!!account} onChange={e => setRole(e.target.value)} placeholder="Choose or enter a role"/>
             <datalist id="draft-roles">{roles.map(role => <option key={role} value={role}/>)}</datalist>
           </label>
           <label>Feature or workflow
@@ -117,15 +176,46 @@ export function GenerateCases({project, name, target, environment, engine, catal
           <label className="bn-wide">What should the AI cover?
             <textarea name="instructions" required rows={4} maxLength={2000} placeholder="Check orders below, at and above the approval limit. Include one case for a user without approval rights."/>
           </label>
+          {canExplore && module === "Web UI" && <div className="bn-explore bn-wide">
+            <label className="bn-check"><input type="checkbox" checked={explore} onChange={e => { setExplore(e.target.checked); setAccount(""); }}/>
+              <MonitorPlay size={18} aria-hidden/>Explore with Playwright
+            </label>
+            {explore && <>
+              <p>Chromium opens {target.base_url} on the selected runner. The model can read visible labels and choose up to two approved links. Use synthetic data only.</p>
+              {runners.length ? <div className="bn-grid">
+                <label>Paired runner<select name="runner" required defaultValue="">
+                  <option value="" disabled>Choose a runner</option>
+                  {runners.map(r => <option value={r.id} key={r.id}>{r.name}</option>)}
+                </select></label>
+                <label>Sign in as<select value={account} onChange={e => {
+                  setAccount(e.target.value);
+                  const selected = accounts.find(a => a.id === e.target.value);
+                  if (selected) setRole(selected.role);
+                }}>
+                  <option value="">No sign-in</option>
+                  {accounts.filter(a => a.credential_configured).map(a => <option key={a.id} value={a.id}>{a.role} · {a.email}</option>)}
+                </select></label>
+              </div> : <p role="status">Waiting for a runner. Start <code>python -m runner.explore</code> on the paired computer with the approved origin and paths.</p>}
+              {account && <p>The runner will receive this test account’s credentials for sign-in. The model receives the role only.</p>}
+            </>}
+          </div>}
           <p className="bn-wide">The BUGNUKE model receives your instructions, selected role, project description and reviewed rules. Leave passwords and keys out of these fields.</p>
           <div className="bn-actions bn-wide">
-            <button type="submit" className="primary"><Sparkles size={16}/>{busy ? "Generating…" : "Generate drafts"}</button>
+            <button type="submit" disabled={explore && !runners.length} className="primary"><Sparkles size={16}/>{busy ? (progress ? "Exploring…" : "Generating…") : explore ? "Explore and generate" : "Generate drafts"}</button>
           </div>
         </fieldset>
+        {progress && <div className="bn-actions"><p role="status">{progress}</p>
+          <button type="button" className="secondary" onClick={() => active.current?.abort()}>Stop exploration</button></div>}
       </form>
       {preview && <section className="bn-preview">
         <h3>Review {preview.cases.length} suggested {preview.cases.length === 1 ? "case" : "cases"}</h3>
-        <p>{preview.provider} · {preview.model} · Policy v{preview.policy_revision} · {preview.input_units + preview.output_units} units</p>
+        {!!preview.observations?.length && <details className="bn-explore">
+          <summary>Browser observations · {preview.observations.length} {preview.observations.length === 1 ? "page" : "pages"}</summary>
+          {preview.observations.map((p, i) => <p key={i}><strong>Page {i + 1}</strong> · {[...p.controls, ...p.links].join(" · ")}</p>)}
+          {preview.observations.some(p => p.followed) && <p><strong>Suggested memory note</strong> · {account ? role : "The browser"} followed {preview.observations.map(p => p.followed).filter(Boolean).join(" → ")} to reach {preview.observations.at(-1)?.controls[0] || "the last page"}.</p>}
+          <p>Verify these labels before adding them to project memory. No test has run.</p>
+        </details>}
+        <p>{preview.provider} · {preview.model} · Policy v{preview.policy_revision} · {preview.input_units + preview.output_units + (preview.navigation_units ?? 0)} units</p>
         <p><BookOpenCheck size={16}/> {preview.rule_count === 1 ? "1 reviewed rule supplied." : preview.rule_count ? preview.rule_count + " reviewed rules supplied." : "No reviewed rules available."} Confirm expectations before approval.</p>
         {preview.cases.map(c => <article key={c.id}>
           <label className="bn-check">

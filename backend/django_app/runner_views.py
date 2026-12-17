@@ -1,6 +1,6 @@
 """Django routes for the runner and job protocols."""
 
-from . import runner_management
+from . import exploration, runner_management
 from django.urls import path
 from backend import execution, leases, runners, runner_artifacts
 from .identity_views import endpoint
@@ -23,6 +23,11 @@ def route(pattern, method, operation, model=None, *, runner=False, status=200):
     urlpatterns.append(path(PREFIX + pattern, view))
 
 
+route("ai/explorations", "POST", exploration.start, exploration.Start)
+route("ai/explorations/<uuid:session_id>", "GET", exploration.status)
+route("ai/explorations/<uuid:session_id>/cancel", "POST", exploration.cancel)
+route("runners/<uuid:runner_id>/explore", "POST", exploration.claim, exploration.Poll, runner=True)
+route("runners/<uuid:runner_id>/explore/<uuid:session_id>", "POST", exploration.step, exploration.Step, runner=True)
 route("runners", "GET", runner_management.list_runners)
 route("runners/pair", "POST", runner_management.pair, runners.Pair, runner=True)
 route("runners/pairing-tokens", "POST", runner_management.pairing_token)

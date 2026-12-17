@@ -45,7 +45,7 @@ def origin(value):
     return value.rstrip("/")
 
 
-def call(base, path, body, credential=None):
+def call(base, path, body, credential=None, *, timeout=15):
     headers = {"Content-Type": "application/json"}
     if credential:
         headers["Authorization"] = "Bearer " + credential
@@ -57,7 +57,7 @@ def call(base, path, body, credential=None):
                 headers=headers,
                 method="POST",
             ),
-            timeout=15,
+            timeout=timeout,
         ) as response:
             return json.load(response)
     except HTTPError as error:
@@ -86,25 +86,29 @@ def private_directory(folder):
 
 def save_config(folder, data):
     private_directory(folder)
+    nofollow = getattr(os, "O_NOFOLLOW", 0)
     fd = os.open(
         folder / "identity.json",
-        os.O_CREAT | os.O_EXCL | os.O_WRONLY | os.O_NOFOLLOW,
+        os.O_CREAT | os.O_EXCL | os.O_WRONLY | nofollow,
         0o600,
     )
     with os.fdopen(fd, "w") as file:
         json.dump(data, file)
         file.flush()
         os.fsync(file.fileno())
-    fd = os.open(folder, os.O_DIRECTORY)
-    try:
-        os.fsync(fd)
-    finally:
-        os.close(fd)
+    if hasattr(os, "O_DIRECTORY"):
+        fd = os.open(folder, os.O_DIRECTORY)
+        try:
+            os.fsync(fd)
+        finally:
+            os.close(fd)
 
 
 def load_config(folder):
     private_directory(folder)
-    fd = os.open(folder / "identity.json", os.O_RDONLY | os.O_NOFOLLOW)
+    if (folder / "identity.json").is_symlink():
+        raise ValueError("Runner identity cannot be a symbolic link.")
+    fd = os.open(folder / "identity.json", os.O_RDONLY | getattr(os, "O_NOFOLLOW", 0))
     with os.fdopen(fd) as file:
         info = os.fstat(file.fileno())
         if (

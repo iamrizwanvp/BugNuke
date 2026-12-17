@@ -6,7 +6,9 @@ PASSWORD = "fixture-passphrase-long-enough"
 
 
 def account():
-    client = TestClient(app, base_url="http://localhost")
+    # Each fixture is a different workstation. Preserve one peer within a test
+    # without exhausting the shared sign-in limit across independent tests.
+    client = TestClient(app, base_url="http://localhost", client=(str(uuid4()), 50000))
     email = str(uuid4()) + "@example.invalid"
     response = client.post(
         "/api/v1/auth/register",
