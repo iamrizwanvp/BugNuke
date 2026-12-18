@@ -141,15 +141,24 @@ class GenerationTests(unittest.TestCase):
         self.assertEqual(
             self.client.get(self.explore + "/" + job).json()["state"], "complete"
         )
-        draft = dict(self.form, exploration_id=job)
+        review = {"sources": [], "pages": [1], "focus": "Check the exact limit"}
+        draft = dict(self.form, exploration_id=job, review=review)
         self.assertEqual(
             self.client.post(self.url, json=dict(draft, role="Different")).status_code,
             409,
         )
         transport.return_value = response()
+        for invalid in ([0, 2], [1, 1], [-1], ["1"]):
+            rejected = self.client.post(
+                self.url, json=dict(draft, review=dict(review, pages=invalid))
+            )
+            self.assertIn(rejected.status_code, (409, 422))
+        transport.assert_called_once()  # Navigation only. No draft yet.
         preview = self.client.post(self.url, json=draft).json()
-        self.assertEqual(len(preview["observations"]), 2)
-        self.assertEqual(preview["observations"][0]["followed"], "Orders")
+        self.assertEqual(preview["observations"], [{"controls": ["Search orders"], "links": []}])
+        prompt = transport.call_args.args[2]["messages"][0]["content"]
+        self.assertIn("Check the exact limit", prompt)
+        self.assertNotIn("followed", prompt)
         self.assertGreater(preview["navigation_units"], 0)
         self.assertTrue(preview["cases"][0]["question"])
         self.assertFalse(preview["cases"][0]["approved"])
@@ -225,6 +234,8 @@ class GenerationTests(unittest.TestCase):
         case = preview.json()["cases"][0]
         self.assertFalse(case["approved"])
         self.assertTrue(case["question"])
+        self.assertEqual(case["then"], "")
+        self.assertEqual(case["steps"][0]["expected"], "")
         self.assertEqual(case["actor"], self.form["role"])
         prompt = transport.call_args.args[2]["messages"][0]["content"]
         self.assertIn("Shipment management", prompt)
@@ -263,6 +274,7 @@ class GenerationTests(unittest.TestCase):
         self.assertIn(other.post(self.url, json=self.form).status_code, (403, 404))
         self.client.put(self.path + "/members", json={"email": email, "role": "viewer"})
         self.assertEqual(other.post(self.url, json=self.form).status_code, 403)
+        self.assertEqual(other.post(self.ai + "/draft-context", json=self.form).status_code, 403)
         other_id = other.put(
             "/api/v1/projects/" + project["id"] + "/ai/providers/configure",
             json={"provider": "gemini", "model": "fixture"},
@@ -357,7 +369,7 @@ class GenerationTests(unittest.TestCase):
         self.policy(fallback_config_ids=[self.provider("openrouter")])
         transport.side_effect = [
             ProviderAdapterError("Unavailable"),
-            response(rule_number=2),
+            response(rule_number=2, rule_excerpt="Review all orders"),
         ]
         result = self.client.post(self.url, json={**self.form, "requirement": req})
         self.assertEqual(result.status_code, 200, result.text)
@@ -371,3 +383,51 @@ class GenerationTests(unittest.TestCase):
         self.assertIn("Project memory", case["source"])
         self.assertFalse(case["approved"])
         self.assertEqual(case["question"], "")
+
+        # Scope review is a local lookup. Never pad matches with unrelated rules.
+        scope_url = self.ai + "/draft-context"
+        unmatched = dict(self.form, feature="Payroll workflow")
+        self.assertEqual(self.client.post(scope_url, json=unmatched).json()["rules"], [])
+        related = dict(self.form, feature="Orders!", requirement=req)
+        rules = self.client.post(scope_url, json=related).json()["rules"]
+        self.assertEqual([r["rule"] for r in rules], ["Require review", "Review all orders"])
+        review = {"sources": [rules[1]["source"]], "pages": [], "previous_titles": ["Past title"]}
+        stale = dict(related, review=dict(review, sources=["Project memory changed"]))
+        self.assertEqual(self.client.post(self.url, json=stale).status_code, 409)
+        self.assertEqual(transport.call_count, 2)
+        transport.side_effect = None
+        for quote in ("", "Invented success", "orders", "R"):
+            transport.return_value = response(rule_number=1, rule_excerpt=quote)
+            draft = self.client.post(self.url, json=dict(related, review=review)).json()["cases"][0]
+            self.assertTrue(draft["question"])
+            self.assertFalse(draft["then"] or draft["source"] or draft["rule"])
+            self.assertNotIn("requirement_ref", draft)
+            prompt = transport.call_args.args[2]["messages"][0]["content"]
+            self.assertNotIn("Require review", prompt)
+            self.assertIn("Review all orders", prompt)
+            self.assertIn("Past title", prompt)
+
+
+class CitationTests(unittest.TestCase):
+    def test_review_keeps_only_transitions_between_included_pages(self):
+        from backend.ai_generation import ScopeReview
+        from backend.django_app.draft_views import apply_review
+
+        pages = [
+            {"controls": ["Warehouse"], "followed": "Orders"},
+            {"controls": ["Review order"]},
+        ]
+        self.assertEqual(apply_review(None, [], pages)[1], pages)
+        review = ScopeReview(sources=[], pages=[0])
+        self.assertEqual(apply_review(review, [], pages)[1], [{"controls": ["Warehouse"]}])
+        both = ScopeReview(sources=[], pages=[0, 1])
+        self.assertEqual(apply_review(both, [], pages)[1][0]["followed"], "Orders")
+
+    def test_partial_quote_cannot_drop_negation_or_cut_off_a_condition(self):
+        from backend.ai_generation import matches_rule
+
+        rule = "Orders are not approved by default. Require a second reviewer over 5000."
+        self.assertFalse(matches_rule("approved by default.", rule))
+        self.assertFalse(matches_rule("Require a second reviewer", rule))
+        self.assertTrue(matches_rule("Require a second reviewer over 5000.", rule))
+        self.assertTrue(matches_rule(rule, rule))

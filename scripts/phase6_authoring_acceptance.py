@@ -198,6 +198,7 @@ with sync_playwright() as p:
                 "Draft one scenario above the dispatch limit and one at the limit. Ask for any missing rule."
             )
             q(".bn-generation select[name=count]").select_option("2")
+            click("Review scope")
             click("Generate drafts")
             expect(q(".bn-generation [role=alert]")).to_contain_text("agent policy")
             click("Open settings")
@@ -233,6 +234,7 @@ with sync_playwright() as p:
             click("Generate with AI")
             field("Feature or workflow").fill("Order approvals")
             field("What should the AI cover?").fill("Verify dispatch approval.")
+            click("Review scope")
             click("Generate drafts")
             expect(q(".bn-generation [role=alert]")).to_contain_text("budget")
             print("missing policy and budget handled")
@@ -250,6 +252,7 @@ with sync_playwright() as p:
             )
             q(".bn-generation select[name=count]").select_option("2")
             widths("ai-form")
+            click("Review scope")
             click("Generate drafts")
             q(".bn-preview, .bn-generation [role=alert]").first.wait_for(timeout=65000)
             if q(".bn-generation [role=alert]").count():
@@ -289,9 +292,11 @@ with sync_playwright() as p:
             field("What should the AI cover?").fill(
                 "Test a Dispatch lead submitting an order for 5001. Use the approved rule to check the resulting status."
             )
+            click("Review scope")
+            expect(q(".bn-review")).to_contain_text(rule)
             click("Generate drafts")
             q(".bn-preview").wait_for(timeout=65000)
-            q(".bn-preview summary").click()
+            q(".bn-preview .bn-explore summary").click()
             expect(q(".bn-preview")).to_contain_text(rule)
             expect(q(".bn-preview")).to_contain_text("Requirement ")
             shot("ai-sourced")

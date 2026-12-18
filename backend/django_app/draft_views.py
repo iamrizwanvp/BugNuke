@@ -1,5 +1,6 @@
 """Generate unsaved test suggestions within the project's BUGNUKE policy."""
 
+import re
 from uuid import UUID, uuid4
 
 from cryptography.fernet import InvalidToken
@@ -25,6 +26,12 @@ from .models import (
 )
 
 
+def feature_terms(text):
+    return set(re.findall(r"[^\W_]+", text.casefold())) - {
+        "a", "the", "to", "of", "and", "for", "in", "on", "with", "test", "workflow"
+    }
+
+
 def reviewed_rules(project_id, data):
     rules = []
     if data.requirement:
@@ -45,21 +52,28 @@ def reviewed_rules(project_id, data):
         .values("id", "revision", "definition")
     )
     # Filter after selecting heads, so a superseded confirmation cannot resurface.
-    terms = set(data.feature.lower().split())
+    terms = feature_terms(data.feature)
     confirmed = [
         row
         for row in heads
         if row["definition"].get("state") == "confirmed"
         and row["definition"].get("category") == "business_rule"
+        and (
+            not data.requirement
+            or all(
+                row["definition"]["source"][k] == v
+                for k, v in rules[0]["requirement_ref"].items()
+            )
+        )
     ]
 
     def score(row):
         item = row["definition"]
-        return sum(
-            term in (item["title"] + " " + item["content"]).lower() for term in terms
-        )
+        return len(terms & feature_terms(item["title"] + " " + item["content"]))
 
     for row in sorted(confirmed, key=score, reverse=True)[:5]:
+        if not score(row):
+            break
         item = row["definition"]
         rules.append(
             {
@@ -182,6 +196,33 @@ def lock_generation(project_id):
 
 
 @endpoint(["POST"], drafting.DraftRequest, project=True)
+def draft_context(request, response, user, principal, data, project_id):
+    """Preview server-owned sources without contacting the model or spending units."""
+    with project_transaction(principal, "author", "reviewer", "maintainer") as scoped:
+        return {"rules": reviewed_rules(scoped, data)}
+
+
+def apply_review(review, rules, pages):
+    if review is None:
+        return rules, pages
+    sources = {rule["source"]: rule for rule in rules}
+    if (
+        len(set(review.sources)) != len(review.sources)
+        or not set(review.sources).issubset(sources)
+        or sorted(set(review.pages)) != review.pages
+        or any(i >= len(pages) for i in review.pages)
+    ):
+        raise HTTPException(409, "Sources changed. Go back and review the scope again.")
+    chosen = []
+    for i in review.pages:
+        page = pages[i].copy()
+        if i + 1 not in review.pages:
+            page.pop("followed", None)
+        chosen.append(page)
+    return [sources[source] for source in review.sources], chosen
+
+
+@endpoint(["POST"], drafting.DraftRequest, project=True)
 def generate(request, response, user, principal, data, project_id):
     with project_transaction(principal, "author", "reviewer", "maintainer") as scoped:
         target = (
@@ -210,7 +251,7 @@ def generate(request, response, user, principal, data, project_id):
             from .exploration import consume
 
             pages, navigation_units = consume(scoped, principal, data, policy)
-        rules = reviewed_rules(scoped, data)
+        rules, pages = apply_review(data.review, reviewed_rules(scoped, data), pages)
         prompt = drafting.make_prompt(data, target.profile, rules, pages)
         result = complete(scoped, policy, prompt, data.count)
 

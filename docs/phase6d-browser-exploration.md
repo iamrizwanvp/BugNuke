@@ -14,8 +14,9 @@ python -m playwright install chromium
 python -m runner.explore --state-dir C:\QA\runner-state --origin https://qa.example.com --path / --path /orders --login-path /login
 ```
 
-4. In **Test repository → Generate with AI → Web UI**, enter a feature and instructions. Enable **Explore with Playwright**, choose the workstation and optionally select a test account. The account fixes the role to its configured label. Click **Explore and generate**. Stop cancels subsequent decisions. An action or model request already started can finish and consume quota.
-5. Review the observed labels and proposed memory note alongside the draft. Confirm outcomes against approved requirements or confirmed business rules. Save only the drafts you want. No memory update, test execution or approval occurs automatically.
+4. In **Test repository → Generate with AI → Web UI**, enter a feature and instructions. Enable **Explore with Playwright**, choose the workstation and optionally select a test account. The account fixes the role to its configured label. Click **Explore and review**. Stop cancels subsequent decisions. An action or model request already started can finish and consume quota.
+5. Review the observed labels and matching rules. Uncheck pages and rules that do not belong in the draft request. Navigation may already have sent page labels to the planning model. Excluding a page only affects drafting. Add a focus and choose **Generate drafts** before the displayed expiry time. If the session expires, use **Edit brief** and explore again.
+6. Check **Sources and model usage** and compare each proposed outcome with the cited rule. The browser session is single-use. **Add more scenarios** uses the brief and selected rules without replaying the observed pages. Save only the drafts you want. No memory update, test execution or approval occurs automatically.
 
 ## Scope and limits
 

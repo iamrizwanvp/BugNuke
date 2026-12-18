@@ -1,6 +1,6 @@
 "use client";
 import { useEffect, useRef, useState, type FormEvent } from "react";
-import { Sparkles, ArrowRight, BookOpenCheck, MonitorPlay } from "lucide-react";
+import { Sparkles, ArrowRight, BookOpenCheck, MonitorPlay, CircleHelp, Layers, Plus } from "lucide-react";
 import { request } from "../lib/api";
 import type { CaseSpec } from "../lib/business-cases";
 import { refValue, parseRef, type CatalogItem } from "../lib/catalog";
@@ -9,7 +9,35 @@ import type { Target } from "./EnvironmentSettings";
 
 type Runner = {id:string; name:string; capabilities:string[]; revoked_at:string|null; last_seen:string|null};
 type Page = {controls:string[]; links:string[]; followed?:string};
-type Exploration = {state:string; pages:Page[]; error?:string};
+type Exploration = {state:string; pages:Page[]; error?:string; expires_at:string};
+type Rule = {source:string; rule:string};
+type Scope = {
+  draft: {
+    environment: Environment; environment_revision: number; feature: string;
+    engine: string; instructions: string; role: string; count: number;
+    requirement?: ReturnType<typeof parseRef>; exploration_id?: string;
+  };
+  pages: Page[];
+  expires?: string;
+  rules: Rule[];
+};
+const normalize = (value:string) => value.trim().toLowerCase().replace(/\s+/g, " ");
+function sameScenario(a:CaseSpec, b:CaseSpec) {
+  return a.engine === b.engine && normalize(a.actor) === normalize(b.actor) &&
+    normalize(a.given) === normalize(b.given) && normalize(a.when) === normalize(b.when) &&
+    normalize(a.then) === normalize(b.then);
+}
+function possibleDuplicate(a:CaseSpec, b:CaseSpec) {
+  return sameScenario(a,b) || (a.engine === b.engine && normalize(a.actor) === normalize(b.actor) &&
+    normalize(a.title) === normalize(b.title));
+}
+function repeatedDraft(a:CaseSpec, b:CaseSpec) {
+  return sameScenario(a,b) && a.source === b.source && a.question === b.question &&
+    JSON.stringify(a.steps) === JSON.stringify(b.steps);
+}
+function toggle<T>(values:T[], value:T) {
+  return values.includes(value) ? values.filter(v => v !== value) : [...values, value];
+}
 type Preview = {
   observations?: Page[];
   navigation_units?: number;
@@ -30,16 +58,33 @@ type Props = {
   environment: Environment;
   engine: Engine;
   catalog: CatalogItem[];
+  existing: CaseSpec[];
   settings: () => void;
   onSaved: (draft: CaseSpec) => void;
   finish: (engine: Engine, count: number) => void;
   setSaving: (value: boolean) => void;
 };
 
-export function GenerateCases({project, name, target, environment, engine, catalog, settings, onSaved, finish, setSaving, canExplore}: Props) {
+export function GenerateCases({project, name, target, environment, engine, catalog, existing, settings, onSaved, finish, setSaving, canExplore}: Props) {
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
-  const [preview, setPreview] = useState<Preview>();
+  const [scope, setScope] = useState<Scope>();
+  const [sources, setSources] = useState<string[]>([]);
+  const [pageIds, setPageIds] = useState<number[]>([]);
+  const [focus, setFocus] = useState("");
+  const [batches, setBatches] = useState<Preview[]>([]);
+  const [feedback, setFeedback] = useState("");
+  const [recent, setRecent] = useState<string[]>([]);
+  const [message, setMessage] = useState("");
+  const cases = batches.flatMap(batch => batch.cases);
+  const preview = batches[0];
+  const sessionPath = useRef("");
+  const heading = useRef<HTMLHeadingElement>(null);
+  const matches = (item:CaseSpec, earlier:CaseSpec[]) =>
+    existing.find(c => c.id !== item.id && possibleDuplicate(item,c)) ??
+    earlier.find(c => possibleDuplicate(item,c));
+  const units = batches.reduce((sum, batch) => sum + batch.input_units +
+    batch.output_units + (batch.navigation_units ?? 0), 0);
   const [selected, setSelected] = useState<string[]>([]);
   const [saved, setSaved] = useState<string[]>([]);
   const roles = Array.from(new Set(target?.profile?.accounts.map(a => a.role) ?? []));
@@ -53,9 +98,14 @@ export function GenerateCases({project, name, target, environment, engine, catal
   const [progress, setProgress] = useState("");
   const active = useRef<AbortController | null>(null);
   const accounts = target?.profile?.accounts ?? [];
-  useEffect(() => () => active.current?.abort(), []);
+  function cancelSession() {
+    const session = sessionPath.current;
+    sessionPath.current = "";
+    if (session) void request(session + "/cancel", {}, "POST").catch(() => undefined);
+  }
+  useEffect(() => () => { active.current?.abort(); cancelSession(); }, []);
   useEffect(() => {
-    if (!explore || busy || preview) return;
+    if (!explore || busy || scope) return;
     let stopped = false;
     async function refresh() {
       try {
@@ -69,12 +119,15 @@ export function GenerateCases({project, name, target, environment, engine, catal
     void refresh();
     const timer = window.setInterval(refresh, 5000);
     return () => { stopped = true; window.clearInterval(timer); };
-  }, [path, explore, busy, preview]);
+  }, [path, explore, busy, scope]);
   useEffect(() => {
-    if (preview) document.querySelector(".bn-preview h3")?.scrollIntoView({block:"nearest"});
-  }, [preview]);
+    if (heading.current) {
+      heading.current.focus({preventScroll:true});
+      heading.current.closest("dialog")?.scrollTo(0,0);
+    }
+  }, [scope, preview]);
 
-  async function generate(event: FormEvent<HTMLFormElement>) {
+  async function prepare(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
     if (!target || busy) return;
     const values = new FormData(event.currentTarget);
@@ -82,44 +135,100 @@ export function GenerateCases({project, name, target, environment, engine, catal
     setBusy(true);
     const controller = new AbortController();
     active.current = controller;
-    let session = "";
+    let ready = false;
     try {
-      const draft = {
+      const draft: Scope["draft"] = {
         environment, environment_revision: target.revision,
-        feature: values.get("feature"), engine: values.get("engine"),
-        instructions: values.get("instructions"), role,
+        feature: String(values.get("feature")).trim(), engine: module,
+        instructions: String(values.get("instructions")).trim(), role: role.trim(),
         count: Number(values.get("count")), requirement: parseRef(String(values.get("requirement") || "")),
       };
-      let exploration_id: string | undefined;
+      const {rules} = await request<{rules: Rule[]}>(path + "/ai/draft-context", draft, "POST");
+      if (controller.signal.aborted) return;
+      let pages: Page[] = [];
+      let expires: string | undefined;
       if (explore) {
         setProgress("Waiting for the paired runner…");
         const started = await request<{id:string}>(path + "/ai/explorations", {
           runner_id: values.get("runner"), account_id: account || null, draft,
         }, "POST");
-        exploration_id = started.id;
-        session = path + "/ai/explorations/" + started.id;
+        draft.exploration_id = started.id;
+        sessionPath.current = path + "/ai/explorations/" + started.id;
         while (!controller.signal.aborted) {
           await new Promise(resolve => setTimeout(resolve, 1200));
           if (controller.signal.aborted) return;
-          const status = await request<Exploration>(session);
+          const status = await request<Exploration>(sessionPath.current);
           if (status.state === "failed") throw new Error(status.error || "Exploration stopped.");
-          if (status.state === "complete") break;
+          if (status.state === "complete") {
+            pages = status.pages;
+            expires = status.expires_at;
+            break;
+          }
           if (status.state === "running") setProgress("Exploring in Chromium · " + status.pages.length + " of up to 3 pages inspected");
         }
         if (controller.signal.aborted) return;
         setProgress("");
       }
-      const result = await request<Preview>(path + "/ai/case-drafts", {...draft, exploration_id}, "POST");
-      session = "";
-      if (controller.signal.aborted) return;
-      setPreview(result);
-      setSelected(result.cases.map(c => c.id));
-      setSaved([]);
+      setScope({draft, rules, pages, expires});
+      setSources(rules.map(r => r.source));
+      setPageIds(pages.map((_,i) => i));
+      ready = true;
     } catch (e) {
-      if (!controller.signal.aborted) setError(e instanceof Error ? e.message : "Could not generate drafts. Retry with the same instructions.");
+      if (!controller.signal.aborted) setError(e instanceof Error ? e.message : "Could not review the scope.");
     } finally {
-      if (session) await request(session + "/cancel", {}, "POST").catch(() => undefined);
+      if (!ready) cancelSession();
       setProgress("");
+      active.current = null;
+      setBusy(false);
+    }
+  }
+
+  function edit() {
+    cancelSession();
+    setScope(undefined);
+    setBatches([]);
+    setSaved([]);
+    setSelected([]);
+    setRecent([]);
+    setMessage("");
+    setFeedback("");
+    setError("");
+  }
+
+  async function generate() {
+    if (!scope || busy) return;
+    setError("");
+    setMessage("");
+    setBusy(true);
+    const controller = new AbortController();
+    active.current = controller;
+    try {
+      const result = await request<Preview>(path + "/ai/case-drafts", {
+        ...scope.draft,
+        exploration_id: preview ? undefined : scope.draft.exploration_id,
+        review: {
+          sources,
+          pages: preview ? [] : pageIds.slice().sort((a,b) => a-b),
+          focus: preview ? feedback.trim() : focus.trim(),
+          previous_titles: cases.slice(-20).map(c => c.title),
+        },
+      }, "POST");
+      sessionPath.current = "";
+      if (controller.signal.aborted) return;
+      const added = result.cases.filter((item,index,all) =>
+        !cases.some(c => repeatedDraft(c,item)) && !all.slice(0,index).some(c => repeatedDraft(c,item)));
+      const unique = added.filter((item,i) => !matches(item, [...cases,...added.slice(0,i)]));
+      setBatches(prev => [...prev, {...result, cases:added}]);
+      setSelected(ids => [...ids, ...unique.map(item => item.id)]);
+      setRecent(preview ? added.map(item => item.id) : []);
+      if (preview) {
+        setMessage(added.length ? `Added ${added.length} new ${added.length === 1 ? "case" : "cases"}.`
+          : "No new cases in this batch. Try a different condition.");
+        if (added.length) setFeedback("");
+      }
+    } catch (e) {
+      if (!controller.signal.aborted) setError(e instanceof Error ? e.message : "Could not generate drafts.");
+    } finally {
       active.current = null;
       setBusy(false);
     }
@@ -131,14 +240,14 @@ export function GenerateCases({project, name, target, environment, engine, catal
     setBusy(true);
     setSaving(true);
     try {
-      for (const draft of preview.cases.filter(c => selected.includes(c.id))) {
+      for (const draft of cases.filter(c => selected.includes(c.id))) {
         const {id, ...definition} = draft;
         const stored = await request<CaseSpec>(path + "/cases/" + id, {...definition, approved:false});
         onSaved(stored);
         setSaved(ids => [...ids, id]);
         setSelected(ids => ids.filter(value => value !== id));
       }
-      finish(preview.cases[0].engine, saved.length + selected.length);
+      finish(cases[0].engine, saved.length + selected.length);
     } catch (e) {
       setError(e instanceof Error ? e.message : "Check the connection and retry saving the remaining drafts.");
     } finally {
@@ -153,7 +262,11 @@ export function GenerateCases({project, name, target, environment, engine, catal
       <p>Set up an application for {environment} before generating cases.</p>
       <button className="secondary" onClick={settings}>Open settings</button>
     </div> : <>
-      <form hidden={!!preview} onSubmit={generate}>
+      <ol className="bn-stages" aria-label="Case creation">
+        {["Brief", "Scope", "Drafts"].map((label,i) =>
+          <li key={label} aria-current={i === (preview ? 2 : scope ? 1 : 0) ? "step" : undefined}>{label}</li>)}
+      </ol>
+      <form hidden={!!scope} onSubmit={prepare}>
         <fieldset disabled={busy} className="bn-grid">
           <label>Testing module
             <select name="engine" value={module} onChange={e => { setModule(e.target.value); setExplore(false); setAccount(""); }}>{engines.map(e => <option key={e}>{e}</option>)}</select>
@@ -165,7 +278,7 @@ export function GenerateCases({project, name, target, environment, engine, catal
           <label>Feature or workflow
             <input name="feature" required maxLength={160} placeholder="Sales order approval"/>
           </label>
-          <label>Number of cases
+          <label>Cases per batch
             <select name="count" defaultValue={3}>{[1,2,3,4,5].map(n => <option key={n}>{n}</option>)}</select>
           </label>
           {!!requirements.length && <label className="bn-wide">Approved requirement (optional)
@@ -199,43 +312,98 @@ export function GenerateCases({project, name, target, environment, engine, catal
               {account && <p>The runner will receive this test account’s credentials for sign-in. The model receives the role only.</p>}
             </>}
           </div>}
-          <p className="bn-wide">The BUGNUKE model receives your instructions, selected role, project description and reviewed rules. Leave passwords and keys out of these fields.</p>
+          <p className="bn-wide">The AI uses your brief, role, project description and selected rules. Leave passwords and keys out of your brief.</p>
           <div className="bn-actions bn-wide">
-            <button type="submit" disabled={explore && !runners.length} className="primary"><Sparkles size={16}/>{busy ? (progress ? "Exploring…" : "Generating…") : explore ? "Explore and generate" : "Generate drafts"}</button>
+            <button type="submit" disabled={explore && !runners.length} className="primary"><Sparkles size={16}/>{busy ? (progress ? "Exploring…" : "Loading…") : explore ? "Explore and review" : "Review scope"}</button>
           </div>
         </fieldset>
         {progress && <div className="bn-actions"><p role="status">{progress}</p>
           <button type="button" className="secondary" onClick={() => active.current?.abort()}>Stop exploration</button></div>}
       </form>
+      {scope && !preview && <section className="bn-review">
+        <h3 tabIndex={-1} ref={heading}>Review scope</h3>
+        <p><b>{scope.draft.feature}</b> · {scope.draft.role} · {module}</p>
+        <p>{scope.draft.instructions}</p>
+        <fieldset disabled={busy}>
+          {scope.pages.length > 0 && <>
+            <h4><MonitorPlay size={17} aria-hidden/> Browser observations</h4>
+            <p>Include only relevant pages in the draft request. Labels describe navigation only.
+              {scope.expires && <> Generate by {new Date(scope.expires).toLocaleTimeString()} or explore again.</>}</p>
+            {scope.pages.map((page,i) => <label className="bn-pick" key={i}>
+              <input type="checkbox" checked={pageIds.includes(i)} onChange={() => setPageIds(toggle(pageIds,i))}/>
+              <span><strong>Page {i+1}</strong>{page.followed && <> · Followed {page.followed}</>}
+                <small>{[...page.controls,...page.links].join(" · ")}</small></span>
+            </label>)}
+          </>}
+          <h4><BookOpenCheck size={17} aria-hidden/> Reviewed rules</h4>
+          {scope.rules.map(r => <label className="bn-pick" key={r.source}>
+            <input type="checkbox" checked={sources.includes(r.source)} onChange={() => setSources(toggle(sources,r.source))}/>
+            <span>{r.rule}<small>{r.source}</small></span>
+          </label>)}
+          {!sources.length && <p className="bn-warning"><CircleHelp size={17} aria-hidden/>
+            {scope.rules.length ? "No rules selected." : "No matching rule found."} Drafts will keep an open question and leave outcomes blank. You can link an approved requirement in the brief.</p>}
+          <label>Additional focus (optional)
+            <textarea rows={2} maxLength={600} value={focus} onChange={e=>setFocus(e.target.value)}
+              placeholder="Check the exact limit. Ask whether tax counts toward it."/>
+          </label>
+          <div className="bn-actions">
+            <button className="secondary" onClick={edit}>Edit brief</button>
+            <button className="primary" onClick={generate}><Sparkles size={16}/>{busy ? "Generating…" : "Generate drafts"}</button>
+          </div>
+        </fieldset>
+      </section>}
       {preview && <section className="bn-preview">
-        <h3>Review {preview.cases.length} suggested {preview.cases.length === 1 ? "case" : "cases"}</h3>
-        {!!preview.observations?.length && <details className="bn-explore">
-          <summary>Browser observations · {preview.observations.length} {preview.observations.length === 1 ? "page" : "pages"}</summary>
-          {preview.observations.map((p, i) => <p key={i}><strong>Page {i + 1}</strong> · {[...p.controls, ...p.links].join(" · ")}</p>)}
-          {preview.observations.some(p => p.followed) && <p><strong>Suggested memory note</strong> · {account ? role : "The browser"} followed {preview.observations.map(p => p.followed).filter(Boolean).join(" → ")} to reach {preview.observations.at(-1)?.controls[0] || "the last page"}.</p>}
-          <p>Verify these labels before adding them to project memory. No test has run.</p>
-        </details>}
-        <p>{preview.provider} · {preview.model} · Policy v{preview.policy_revision} · {preview.input_units + preview.output_units + (preview.navigation_units ?? 0)} units</p>
-        <p><BookOpenCheck size={16}/> {preview.rule_count === 1 ? "1 reviewed rule supplied." : preview.rule_count ? preview.rule_count + " reviewed rules supplied." : "No reviewed rules available."} Confirm expectations before approval.</p>
-        {preview.cases.map(c => <article key={c.id}>
+        <h3 ref={heading} tabIndex={-1}>Review {cases.length} suggested {cases.length === 1 ? "case" : "cases"}</h3>
+        <p>{scope?.draft.feature} · {role} · {module}</p>
+        <div className="bn-draft-stats">
+          <span><BookOpenCheck size={16} aria-hidden/>{cases.filter(c => c.source).length} with a source</span>
+          <span><CircleHelp size={16} aria-hidden/>Open questions · {cases.filter(c => c.question).length}</span>
+          <span><Layers size={16} aria-hidden/>{units} units</span>
+        </div>
+        <details className="bn-explore">
+          <summary>Sources and model usage</summary>
+          {batches.map((b,i) => <p key={i}>Batch {i+1} · {b.provider} · {b.model} · Policy v{b.policy_revision} · {b.rule_count} {b.rule_count === 1 ? "rule" : "rules"} · {b.input_units+b.output_units+(b.navigation_units??0)} units</p>)}
+          {preview.observations?.map((p,i) => <p key={i}><b>Included page</b> · {[...p.controls,...p.links].join(" · ")}</p>)}
+          {preview.observations?.some(p => p.followed) && <p><strong>Suggested memory note</strong> · {account ? role : "The browser"} followed {preview.observations.map(p => p.followed).filter(Boolean).join(" → ")} to reach {preview.observations.at(-1)?.controls[0] || "the last page"}.</p>}
+          <p>Confirm each step and expected result against the cited clause before approval. No test has run.</p>
+        </details>
+        {cases.map((c,i) => {
+          const match = matches(c, cases.slice(0,i));
+          return <article key={c.id}>
           <label className="bn-check">
             <input type="checkbox" checked={selected.includes(c.id) || saved.includes(c.id)} disabled={busy || saved.includes(c.id)}
-              onChange={e => setSelected(e.target.checked ? [...selected,c.id] : selected.filter(id => id !== c.id))}/>
+              onChange={() => setSelected(toggle(selected,c.id))}/>
             {c.title}
           </label>
-          <p>{c.actor} · {c.engine} · {saved.includes(c.id) ? "Saved" : c.question ? "Needs clarification" : "Ready for review"}</p>
-          <p><b>{c.question ? "Proposed outcome" : "Expected outcome"}</b> {c.then || "To be confirmed"}</p>
+          <div className="bn-draft-tags">
+            <span className="bn-status" data-question={!!c.question}>{c.question ? "Needs clarification" : "Review source"}</span>
+            {saved.includes(c.id) ? <span className="bn-status" data-approved="true">Saved</span> :
+              recent.includes(c.id) && <span className="bn-status" data-approved="true">New</span>}
+          </div>
+          {match && <p className="bn-question">Possible duplicate of “{match.title}”. Select only if the scenario differs.</p>}
+          <p><b>Given</b> {c.given}</p><p><b>When</b> {c.when}</p>
+          <p><b>Expected outcome</b> {c.then || "Awaiting a reviewed rule"}</p>
           {c.question && <p className="bn-question">{c.question}</p>}
-          <details><summary>Steps and rule source</summary>
-            <p>{c.given}</p><p>{c.when}</p>
-            <ol>{c.steps?.map((step,i) => <li key={i}>{step.action} <ArrowRight size={13}/> {step.expected}</li>)}</ol>
-            <p>{c.rule}</p><p>{c.source || "A reviewer must supply the rule source."}</p>
+          {c.rule && <blockquote>{c.rule}<cite>{c.source}</cite></blockquote>}
+          <details><summary>Review steps ({c.steps?.length})</summary>
+            <ol>{c.steps?.map((step,i) => <li key={i}>{step.action} <ArrowRight aria-hidden size={13}/> {step.expected || "Needs confirmation"}</li>)}</ol>
           </details>
-        </article>)}
+        </article>;
+        })}
+        {!saved.length && <details className="bn-more">
+          <summary>Add more scenarios</summary>
+          <p>Keep these drafts and use your brief, selected rules and up to 20 recent draft titles. Browser observations are used only for the first batch.</p>
+          <label>What’s missing?
+            <textarea disabled={busy} rows={2} maxLength={600} placeholder="Add cases for cancellations after partial delivery."
+              value={feedback} onChange={e => setFeedback(e.target.value)}/>
+          </label>
+          <button className="secondary" disabled={busy || !feedback.trim()} onClick={generate}><Plus size={16}/>Add scenarios</button>
+        </details>}
+        {message && <p role="status">{message}</p>}
         <div className="bn-actions">
-          <button className="secondary" disabled={busy} onClick={() => {setPreview(undefined); setError("");}}>Edit instructions</button>
+          {!saved.length && <button className="secondary" disabled={busy} onClick={edit}>Edit instructions</button>}
           <button className="primary" disabled={busy || !selected.length} onClick={saveSelected}>
-            {busy ? "Saving…" : "Save selected drafts (" + selected.length + ")"}
+            {busy ? "Working…" : "Save selected drafts (" + selected.length + ")"}
           </button>
         </div>
       </section>}

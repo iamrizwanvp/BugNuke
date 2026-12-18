@@ -19,7 +19,6 @@ if os.environ.get("BUGNUKE_COMPOSE_TEST") != "1":
         "Set BUGNUKE_COMPOSE_TEST=1 only for an isolated disposable Compose project."
     )
 
-base = "http://127.0.0.1:8000"
 compose = ["docker", "compose"]
 opener = build_opener(HTTPCookieProcessor(CookieJar()))
 csrf = ""
@@ -27,6 +26,11 @@ csrf = ""
 
 def command(*args):
     return subprocess.check_output([*compose, *args], text=True).strip()
+
+
+# Use this disposable project's published port, even when the host overrides it.
+port = int(command("port", "workspace", "8000").rsplit(":", 1)[1])
+base = f"http://127.0.0.1:{port}"
 
 
 def request(path, body=None, method=None):

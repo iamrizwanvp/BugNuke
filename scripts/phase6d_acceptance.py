@@ -12,6 +12,8 @@ from pathlib import Path
 from urllib.parse import parse_qs
 from uuid import uuid4
 
+ORDER_RULE = "Orders above 5000 must stay Pending approval after submission."
+
 
 class Portal(BaseHTTPRequestHandler):
     def log_message(self, *_):
@@ -70,12 +72,21 @@ class FixtureModel(BaseHTTPRequestHandler):
             assert "Orders" in prompt
             result = {"link": 1}
         else:
-            assert "Review order" in prompt and "browser_observations" in prompt
+            context = json.loads(prompt.split("\n", 1)[1])
+            more = context["avoid_repeating_titles"]
+            if more:
+                assert more == ["Review order approval"]
+                assert context["reviewer_focus"] == "Include a rejected order"
+                assert "browser_observations" not in context
+            elif "browser_observations" in context:
+                observations = json.dumps(context["browser_observations"])
+                assert "Review order" in observations and "Warehouse" not in observations
+                assert context["reviewer_focus"] == "Check the saved status"
             result = {
                 "cases": [
                     {
-                        "title": "Review order approval",
-                        "given": "An order awaits review",
+                        "title": "Review rejected order" if more else "Review order approval",
+                        "given": "An order was rejected" if more else "An order awaits review",
                         "when": "Select Review order",
                         "then": "Approval details appear",
                         "question": "Which fields require review?",
@@ -89,6 +100,22 @@ class FixtureModel(BaseHTTPRequestHandler):
                     }
                 ]
             }
+            if context["rules"]:
+                assert context["rules"] == [{"number": 1, "content": ORDER_RULE}]
+                result["cases"] = [
+                    {
+                        "title": f"Submit an order for {amount}",
+                        "given": f"The order total is {amount}",
+                        "when": "Submit and reload the order",
+                        "then": "Pending approval",
+                        "question": "",
+                        "rule_number": 1,
+                        # The second citation deliberately drops the threshold.
+                        "rule_excerpt": ORDER_RULE if amount == 5001 else "Pending approval",
+                        "steps": [{"action": "Reload the submitted order", "expected": "Pending approval"}],
+                    }
+                    for amount in (5001, 5000)
+                ]
         self.send_response(200)
         self.end_headers()
         self.wfile.write(
@@ -236,34 +263,114 @@ def verify(args, folder, portal):
                 )
                 if args.output:
                     page.screenshot(path=str(args.output / f"explore-{width}.png"))
-            page.get_by_role("button", name="Explore and generate").hover()
-            click("Explore and generate")
-            q(".bn-preview h3, .bn-generation [role=alert]").first.wait_for(
+            drafts = []
+            page.on("request", lambda r: drafts.append(r.url) if r.url.endswith("/case-drafts") else None)
+            page.get_by_role("button", name="Explore and review").hover()
+            click("Explore and review")
+            q(".bn-review h3, .bn-generation [role=alert]").first.wait_for(
                 timeout=150000
             )
             if q(".bn-generation [role=alert]").count():
                 raise AssertionError(q(".bn-generation [role=alert]").inner_text())
+            expect(q(".bn-review")).to_contain_text("Warehouse")
+            expect(q(".bn-review")).to_contain_text("Review order")
+            expect(q(".bn-review h3")).to_be_focused()
+            q(".bn-review .bn-pick input").first.uncheck()
+            q(".bn-review textarea").fill("Check the saved status")
+
+            def widths(stage):
+                for width in (1440, 768, 390, 320, 390):
+                    page.set_viewport_size({"width": width, "height": 950})
+                    page.wait_for_timeout(180)
+                    assert page.evaluate("""() => [document.documentElement, ...document.querySelectorAll(
+                      'dialog[open],.bn-generation,.bn-pick,.bn-review,.bn-preview,.bn-more')
+                      ].every(e=>e.scrollWidth<=e.clientWidth+1)"""), (stage, width)
+                    if args.output:
+                        page.screenshot(path=str(args.output / f"{stage}-{width}.png"))
+
+            widths("scope")
+            assert not drafts
+            click("Generate drafts")
+            q(".bn-preview h3, .bn-generation [role=alert]").first.wait_for(timeout=65000)
+            if q(".bn-generation [role=alert]").count():
+                raise AssertionError(q(".bn-generation [role=alert]").inner_text())
             q(".bn-preview .bn-explore summary").click()
             expect(q(".bn-preview .bn-explore")).to_contain_text("Review order")
-            expect(q(".bn-preview .bn-explore")).to_contain_text(
-                "Suggested memory note"
-            )
+            expect(q(".bn-preview .bn-explore")).not_to_contain_text("Warehouse")
             expect(q(".bn-preview .bn-explore")).not_to_contain_text(
                 "hidden@example.com"
             )
             expect(q(".bn-question")).to_be_visible()
+            expect(q(".bn-preview article")).to_contain_text("Awaiting a reviewed rule")
             assert portal.seen == ["/login", "/", "/orders"], portal.seen
             assert worker.wait(timeout=10) == 0
-            if args.output:
-                page.screenshot(path=str(args.output / "preview.png"))
             title = q(".bn-preview article label").first.inner_text().strip()
+            q(".bn-preview .bn-explore summary").click()
+            widths("preview")
             page.set_viewport_size({"width": 1440, "height": 950})
+            if not args.gemini_key_file:
+                q(".bn-more summary").click()
+                q(".bn-more textarea").fill("Include a rejected order")
+                click("Add scenarios")
+                expect(q(".bn-preview article")).to_have_count(2)
+                expect(q(".bn-preview article").last).to_contain_text("Review rejected order")
+                assert len(drafts) == 2
+                q(".bn-preview article input").last.uncheck()
             click("Save selected drafts (1)")
             expect(q(".bn-library")).to_be_visible()
             expect(q(".bn-generation")).to_have_count(0)
             page.reload()
             click("Test repository")
             expect(q(".bn-library")).to_contain_text(title)
+            expect(q(".bn-table tbody tr")).to_have_count(1)
+            click(title)
+            expect(q(".bn-author input[type=checkbox]").last).to_be_disabled()
+            if not args.gemini_key_file:
+                page.keyboard.press("Escape")
+                click("Generate with AI")
+                q(".bn-generation [name=feature]").fill("Orders approval")
+                q(".bn-generation [name=instructions]").fill("Review an order")
+                click("Review scope")
+                click("Generate drafts")
+                expect(q(".bn-preview article")).to_contain_text("Possible duplicate")
+                expect(q(".bn-preview article input")).not_to_be_checked()
+                expect(page.get_by_role("button", name="Save selected drafts (0)")).to_be_disabled()
+                page.keyboard.press("Escape")
+
+                def catalog(kind, **values):
+                    item = str(uuid4())
+                    put("/catalog/" + item, {"kind": kind, "title": "Order " + kind, "approved": True, **values})
+                    return {"id": item, "revision": 1}
+
+                workflow = catalog("workflow", module_ref=catalog("module"))
+                catalog("requirement", workflow_ref=workflow, content=ORDER_RULE, source="Policy v1")
+                page.reload()
+                click("Test repository")
+                click("Generate with AI")
+                q(".bn-generation [name=feature]").fill("Orders approval")
+                q(".bn-generation [name=instructions]").fill("Check totals of 5001 and 5000.")
+                q(".bn-generation [name=count]").select_option("2")
+                q(".bn-generation [name=requirement]").select_option(index=1)
+                click("Review scope")
+                expect(q(".bn-review")).to_contain_text(ORDER_RULE)
+                source = q(".bn-review .bn-pick input")
+                source.uncheck()
+                expect(q(".bn-warning")).to_contain_text("No rules selected")
+                source.check()
+                click("Generate drafts")
+                cases = q(".bn-preview article")
+                expect(cases).to_have_count(2)
+                expect(cases.first.locator("blockquote")).to_contain_text(ORDER_RULE)
+                expect(cases.first.locator("cite")).to_contain_text("Requirement ")
+                expect(cases.last).to_contain_text("Needs clarification")
+                expect(cases.last).to_contain_text("Awaiting a reviewed rule")
+                expect(cases.last).not_to_contain_text("Pending approval")
+                widths("boundary")
+                cases.last.locator("input").uncheck()
+                click("Save selected drafts (1)")
+                expect(q(".bn-table tbody tr")).to_have_count(2)
+                expect(q(".bn-table")).to_contain_text("Submit an order for 5001")
+                expect(q(".bn-table")).not_to_contain_text("Submit an order for 5000")
             print(
                 "PASS",
                 model["provider"],

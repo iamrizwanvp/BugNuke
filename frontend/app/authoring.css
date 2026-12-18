@@ -138,15 +138,61 @@ dialog:has(.bn-author) .icon { padding: 0; width: 44px; flex-shrink: 0; backgrou
 .page-heading .bn-generate-button:focus-visible { outline: 2px solid #5140be; outline-offset: 3px; }
 dialog:has(.bn-generation) {
   background: white; border: 0; border-radius: 24px; color: #182332;
+  scrollbar-width: thin;
   width: min(700px, calc(100% - 24px)); max-height: 92dvh; overflow-wrap: anywhere;
 }
 dialog:has(.bn-generation) .dialog-inner { padding: clamp(14px, 3vw, 28px); }
 dialog:has(.bn-generation) .icon { width: 44px; height: 44px; padding: 0; flex-shrink: 0; }
 .bn-generation .bn-scope {
-  display: flex; align-items: center; gap: 10px; margin: 8px 0 22px; padding: 12px 16px;
-  border-radius: 16px; background: #f1efff; color: #48369f; font-size: 14px;
+  display: flex; align-items: center; gap: 10px; margin: 0 0 14px;
+  color: #526073; font-size: 14px;
 }
 .bn-scope span { margin-left: auto; }
+.bn-scope svg, .bn-generation .bn-warning svg { flex: none; }
+.bn-generation .bn-stages {
+  display: flex; padding: 4px; background: #eff3f7; border-radius: 24px;
+  list-style: none; margin: 0 0 20px; font-size: 13px; font-weight: 600; color: #526073;
+}
+.bn-stages li { flex: 1; text-align: center; padding-block: 8px; }
+.bn-stages [aria-current] { border-radius: 24px; background: #1b2029; color: white; }
+.bn-generation :is(h3,h4) { margin: 0 0 8px; letter-spacing: -.01em; }
+.bn-generation h3 { font-size: 18px; }
+.bn-generation h4, .bn-draft-stats span { display: flex; align-items: center; gap: 7px; }
+.bn-generation h4 { font-size: 15px; margin-top: 18px; }
+.bn-generation .bn-review fieldset { min-width: 0; }
+.bn-generation .bn-pick {
+  display: grid; grid-template-columns: 20px minmax(0,1fr); align-items: baseline;
+  margin: 0; padding: 12px 2px; min-height: 44px; gap: 10px; cursor: pointer;
+  border-bottom: 1px solid #e2e8ef; line-height: 1.5; font-size: 14px; font-weight: 500;
+}
+.bn-generation .bn-pick small, .bn-preview cite {
+  display: block; color: #526073; font-style: normal; margin-top: 5px; font-size: 12px;
+}
+.bn-generation input[type=checkbox] { width: 17px; height: 17px; margin: 0; }
+.bn-generation .bn-pick input { align-self: start; margin-top: 2px; }
+.bn-generation .bn-pick:hover { background: #f7f8fc; }
+.bn-generation .bn-pick span { white-space: pre-line; }
+.bn-generation .bn-pick small { white-space: normal; }
+.bn-generation .bn-warning {
+  display: flex; align-items: flex-start; gap: 8px; padding: 12px;
+  color: #81410c; background: #fff3e3; border-radius: 14px; font-size: 13px;
+}
+.bn-generation .bn-warning svg { margin-top: 2px; }
+.bn-generation .bn-review .bn-actions, .bn-generation .bn-preview .bn-actions { margin-top: 16px; }
+.bn-generation .bn-review label:has(textarea), .bn-more label { margin: 16px 0 12px; }
+.bn-generation button { display: inline-flex; align-items: center; justify-content: center; gap: 7px; }
+.bn-generation :is(button,summary,input[type=checkbox]):focus-visible { outline: 2px solid #4c39bf; outline-offset: 3px; }
+.bn-draft-stats, .bn-draft-tags { display: flex; gap: 8px 14px; flex-wrap: wrap; }
+.bn-draft-stats { font-size: 13px; padding: 10px 0 16px; color: #46576e; }
+.bn-draft-stats svg { color: #5140be; }
+.bn-draft-tags { margin: 0 0 10px; }
+.bn-draft-tags [data-question=true] { background: #fff3e3; color: #81410c; }
+.bn-preview blockquote {
+  border-left: 3px solid #bbb3fc; margin: 12px 0 0; padding-left: 12px;
+  font-size: 14px; line-height: 1.55; color: #29354c;
+}
+.bn-more { border-block: 1px solid #dce3ec; }
+.bn-more[open] { padding-bottom: 14px; }
 .bn-generation .bn-explore {
   background: #f1f4fa;
   border-radius: 18px;
@@ -164,8 +210,7 @@ dialog:has(.bn-generation) .icon { width: 44px; height: 44px; padding: 0; flex-s
 .bn-generation form[hidden] { display: none; }
 .bn-generation .bn-actions { margin-top: 4px; }
 .bn-generation .bn-grid p { font-size: 13px; }
-.bn-preview article { padding: 16px 0; margin-top: 12px; border-top: 1px solid #dce3ec; }
-.bn-preview h3 { margin: 0 0 8px; }
+.bn-preview article { padding: 8px 0; margin-top: 12px; border-top: 1px solid #dce3ec; }
 .bn-preview p { margin: 5px 0; }
 .bn-preview label.bn-check { font-size: 16px; margin: 0; flex-wrap: nowrap; }
 .bn-preview .bn-question { color: #864511; }

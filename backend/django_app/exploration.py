@@ -116,7 +116,7 @@ def context(project, data):
 
 
 def start(project_id, principal, data):
-    if data.draft.engine != "Web UI" or data.draft.exploration_id:
+    if data.draft.engine != "Web UI" or data.draft.exploration_id or data.draft.review:
         raise HTTPException(422, "Start a new Web UI exploration.")
     payload = data.model_dump(mode="json")
     with project_transaction(principal, "maintainer") as project:
@@ -179,6 +179,7 @@ def status(project_id, principal, session_id):
         return {
             "state": row.state,
             "pages": row.data["pages"],
+            "expires_at": row.expires_at.isoformat(),
             "error": row.data.get("error"),
         }
 
@@ -197,7 +198,9 @@ def consume(project, principal, draft, policy):
         row.state != "complete"
         or row.data["policy_revision"] != policy.revision
         or row.data["draft"]
-        != draft.model_copy(update={"exploration_id": None}).model_dump(mode="json")
+        != draft.model_copy(
+            update={"exploration_id": None, "review": None}
+        ).model_dump(mode="json")
         or not Runner.objects.filter(
             project_id=project,
             id=row.runner_id,
