@@ -8,6 +8,35 @@ from support import account
     os.environ.get("BUGNUKE_TEST_DB") == "1", "requires a disposable migrated database"
 )
 class CatalogTests(unittest.TestCase):
+    def test_reopen_draft_selection_in_order_with_historical_revisions(self):
+        client, _, project = account()
+        path = "/api/v1/projects/" + project["id"]
+        case_id = str(uuid4())
+        url = path + "/cases/" + case_id
+        case = dict(
+            title="Check order", engine="Web UI", actor="Buyer", given="Ready",
+            when="Submit", then="Pending", rule="Needs approval", source="Policy v1",
+            question="", business_module=" Sales ", category="Boundary", approved=True,
+        )
+        self.assertEqual(client.put(url, json=case).json()["revision"], 1)
+        revised = dict(case, revision=1, approved=False, category="Regression")
+        self.assertEqual(client.put(url, json=revised).json()["revision"], 2)
+        suite = str(uuid4())
+        saved = client.put(path + "/catalog/" + suite, json={
+            "kind": "suite", "title": "Review later",
+            "case_refs": [{"id": case_id, "revision": n} for n in (2, 1)],
+        })
+        self.assertEqual(saved.status_code, 200)
+        root = path + "/suites/" + suite
+        selection = root + "/selection?revision=1"
+        rows = client.get(selection).json()
+        self.assertEqual([c["category"] for c in rows], ["Regression", "Boundary"])
+        self.assertEqual([c["approved"] for c in rows], [False, True])
+        self.assertEqual(rows[1]["business_module"], "Sales")
+        self.assertEqual(client.get(root + "/preview?revision=1").status_code, 422)
+        other, _, _ = account()
+        self.assertEqual(other.get(selection).status_code, 404)
+
     def test_case_suite_and_retained_source_are_pinned(self):
         client, _, project = account()
         prefix = "/api/v1/projects/" + project["id"]

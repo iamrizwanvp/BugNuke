@@ -81,6 +81,7 @@ from . import catalog_views as catalog
 urlpatterns += [
     path("api/v1/projects/<uuid:project_id>/catalog", catalog.catalog),
     path("api/v1/projects/<uuid:project_id>/catalog/<uuid:item_id>", catalog.save),
+    path("api/v1/projects/<uuid:project_id>/suites/<uuid:item_id>/selection", catalog.selection),
     path(
         "api/v1/projects/<uuid:project_id>/catalog/<uuid:item_id>/revisions/<int:revision>",
         catalog.revision,
@@ -103,10 +104,12 @@ from .runner_views import urlpatterns as runner_patterns
 
 urlpatterns += runner_patterns
 
-from . import ai_views, draft_views
+from . import ai_views, authoring_history, draft_views
 
 urlpatterns += [
     path("api/v1/projects/<uuid:project_id>/ai/case-drafts", draft_views.generate),
+    path("api/v1/projects/<uuid:project_id>/ai/authoring-sessions", authoring_history.history),
+    path("api/v1/projects/<uuid:project_id>/ai/authoring-sessions/<uuid:session_id>", authoring_history.detail),
     path("api/v1/projects/<uuid:project_id>/ai/draft-context", draft_views.draft_context),
     path("api/v1/projects/<uuid:project_id>/ai/models", ai_views.models),
     path("api/v1/projects/<uuid:project_id>/ai/providers", ai_views.providers),

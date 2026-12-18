@@ -1,5 +1,6 @@
 """Expiring, maintainer-authorized browser observations for draft generation."""
 
+import hashlib
 import json
 import re
 from contextlib import contextmanager
@@ -115,10 +116,20 @@ def context(project, data):
     return env, policy, account, required
 
 
+def exploration_brief(draft):
+    # The browser needs the role and feature, never the attached document or instructions.
+    fields = draft.model_dump(mode="json", exclude={"exploration_id", "review"})
+    return {
+        **{k: fields[k] for k in ("environment", "environment_revision", "role", "feature")},
+        "digest": hashlib.sha256(json.dumps(fields, sort_keys=True).encode()).hexdigest(),
+    }
+
+
 def start(project_id, principal, data):
     if data.draft.engine != "Web UI" or data.draft.exploration_id or data.draft.review:
         raise HTTPException(422, "Start a new Web UI exploration.")
     payload = data.model_dump(mode="json")
+    payload["draft"] = exploration_brief(data.draft)
     with project_transaction(principal, "maintainer") as project:
         _, policy, _, _ = context(project, payload)
         draft_views.configured_models(project, policy, 512)
@@ -197,10 +208,7 @@ def consume(project, principal, draft, policy):
     if (
         row.state != "complete"
         or row.data["policy_revision"] != policy.revision
-        or row.data["draft"]
-        != draft.model_copy(
-            update={"exploration_id": None, "review": None}
-        ).model_dump(mode="json")
+        or row.data["draft"] != exploration_brief(draft)
         or not Runner.objects.filter(
             project_id=project,
             id=row.runner_id,

@@ -11,14 +11,14 @@ export BUGNUKE_DB_PASSWORD="$(openssl rand -hex 24)"
 docker compose up --build
 ```
 
-Open http://localhost:8000. Keep the same password for subsequent starts with the same volume. The database uses a named volume and the application listens on the host's loopback interface. This milestone is for a trusted local developer. AI generation and automated engine dispatch are future phases.
+Open http://localhost:8000. Keep the same password for subsequent starts with the same volume. The database uses a named volume and the application listens on the host's loopback interface. This milestone is for a trusted local developer. See [AI-assisted drafts](docs/phase6c-case-generation.md) and [organizing, resuming and retesting cases](docs/phase6e-repository.md).
 
 ## Record a real result
 
-1. Open **Test library → Create case**. Enter your own rule and source, or use the explicitly labelled sample purchasing policy. Save a draft when the expected outcome needs clarification.
+1. Open **Test repository → Create case**. Enter your module, category, rule and source. Save a draft when the expected outcome needs clarification.
 2. Reopen the draft, resolve the question and confirm the expected outcome to approve the case.
 3. Open the approved case, identify the ERP build under test, and record what you observed and whether it passed.
-4. Reopen the result in **Test runs**. It retains the approved rule, source, expected value and observation even after later case revisions or a server restart.
+4. Reopen the result in **Execution center**. It retains the approved rule, source, expected value and observation even after later case revisions or a server restart.
 
 The server workspace starts empty. Existing browser-only demo data belongs to the standalone preview.
 

@@ -35,6 +35,8 @@ class CustomColumn(Payload):
 
 
 class Case(Payload):
+    business_module: Required | None = None
+    category: Required | None = None
     custom_columns: list[CustomColumn] | None = Field(default=None, max_length=50)
     steps: list[Step] | None = Field(default=None, min_length=1, max_length=50)
     module_ref: Reference | None = None

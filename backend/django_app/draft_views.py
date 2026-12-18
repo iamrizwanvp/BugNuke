@@ -15,6 +15,7 @@ from backend.errors import HTTPException
 from backend.provider_adapters import HTTPProviderAdapter
 from backend.secrets import cipher
 
+from . import authoring_history
 from .catalog_queries import resolve_revision
 from .identity_views import endpoint, project_transaction
 from .models import (
@@ -252,18 +253,27 @@ def generate(request, response, user, principal, data, project_id):
 
             pages, navigation_units = consume(scoped, principal, data, policy)
         rules, pages = apply_review(data.review, reviewed_rules(scoped, data), pages)
+        session = authoring_history.prepare(scoped, principal, data, rules, policy)
         prompt = drafting.make_prompt(data, target.profile, rules, pages)
         result = complete(scoped, policy, prompt, data.count)
-
-    # The provider consumed tokens even if its output fails the draft schema.
-    return {
-        "cases": drafting.parse_drafts(result.text, data, rules),
-        "provider": result.provider.value,
-        "model": result.model,
-        "policy_revision": policy.revision,
-        "rule_count": len(rules),
-        "observations": pages,
-        "navigation_units": navigation_units,
-        "input_units": result.input_units,
-        "output_units": result.output_units,
-    }
+        try:
+            cases = drafting.parse_drafts(result.text, data, rules)
+        except HTTPException as exc:
+            # Commit usage even if the provider returned invalid drafts.
+            failure = exc
+        else:
+            preview = {
+                "cases": cases,
+                "provider": result.provider.value,
+                "model": result.model,
+                "policy_revision": policy.revision,
+                "rule_count": len(rules),
+                "observations": pages,
+                "navigation_units": navigation_units,
+                "input_units": result.input_units,
+                "output_units": result.output_units,
+            }
+            if session:
+                preview["session"] = authoring_history.append(session, preview, data.review)
+            return preview
+    raise failure

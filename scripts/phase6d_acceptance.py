@@ -79,6 +79,9 @@ class FixtureModel(BaseHTTPRequestHandler):
                 assert context["reviewer_focus"] == "Include a rejected order"
                 assert "browser_observations" not in context
             elif "browser_observations" in context:
+                assert context["unreviewed_requirement"] == "A lead reviews dispatch orders."
+                assert context["business_module"] == "Dispatch"
+                assert context["category"] == "Permissions"
                 observations = json.dumps(context["browser_observations"])
                 assert "Review order" in observations and "Warehouse" not in observations
                 assert context["reviewer_focus"] == "Check the saved status"
@@ -248,6 +251,19 @@ def verify(args, folder, portal):
                 "Review an order from the Orders page."
             )
             q(".bn-generation [name=count]").select_option("1")
+            if not args.gemini_key_file:
+                q(".bn-generation [name=business_module]").fill("Dispatch")
+                q(".bn-generation [name=category]").fill("Permissions")
+                q(".bn-document summary").click()
+                upload = page.get_by_label("Import requirements file")
+                upload.set_input_files({"name": "empty.md", "mimeType": "text/markdown", "buffer": b""})
+                expect(q(".bn-document [role=alert]")).to_be_visible()
+                upload.set_input_files({
+                    "name": "orders.md", "mimeType": "text/markdown",
+                    "buffer": b"A lead reviews dispatch orders.",
+                })
+                expect(page.get_by_label("Requirement excerpt")).to_have_value("A lead reviews dispatch orders.")
+                q(".bn-document summary").click()
             explore = page.get_by_label("Explore with Playwright")
             explore.focus()
             explore.press("Space")
@@ -267,6 +283,8 @@ def verify(args, folder, portal):
             page.on("request", lambda r: drafts.append(r.url) if r.url.endswith("/case-drafts") else None)
             page.get_by_role("button", name="Explore and review").hover()
             click("Explore and review")
+            expect(q(".bn-history h3")).to_have_text("Runner activity")
+            expect(page.get_by_role("button", name="Stop exploration")).to_be_enabled()
             q(".bn-review h3, .bn-generation [role=alert]").first.wait_for(
                 timeout=150000
             )
@@ -309,6 +327,17 @@ def verify(args, folder, portal):
             widths("preview")
             page.set_viewport_size({"width": 1440, "height": 950})
             if not args.gemini_key_file:
+                page.reload()
+                click("Test repository")
+                page.locator("select[aria-label=Environment]").select_option(label="QA")
+                click("Generate with AI")
+                expect(page.get_by_role("button", name="Resume Orders approval")).to_be_visible()
+                widths("sessions")
+                page.set_viewport_size({"width": 1440, "height": 950})
+                click("Resume Orders approval")
+                expect(q(".bn-preview article")).to_have_count(1)
+                expect(q(".bn-preview article")).to_contain_text("Permissions")
+                assert len(drafts) == 1
                 q(".bn-more summary").click()
                 q(".bn-more textarea").fill("Include a rejected order")
                 click("Add scenarios")
@@ -323,11 +352,23 @@ def verify(args, folder, portal):
             click("Test repository")
             expect(q(".bn-library")).to_contain_text(title)
             expect(q(".bn-table tbody tr")).to_have_count(1)
+            if not args.gemini_key_file:
+                expect(q(".bn-table h3")).to_contain_text("Dispatch")
+                expect(q(".bn-table h3")).to_contain_text("Permissions")
             click(title)
             expect(q(".bn-author input[type=checkbox]").last).to_be_disabled()
             if not args.gemini_key_file:
                 page.keyboard.press("Escape")
                 click("Generate with AI")
+                click("Resume Orders approval")
+                expect(q(".bn-preview article")).to_have_count(2)
+                expect(q(".bn-preview article input").first).to_be_disabled()
+                expect(q(".bn-preview article input").last).to_be_enabled()
+                page.keyboard.press("Escape")
+                click("Generate with AI")
+                click("Delete session Orders approval")
+                click("Delete")
+                expect(q(".bn-session-list button")).to_have_count(0)
                 q(".bn-generation [name=feature]").fill("Orders approval")
                 q(".bn-generation [name=instructions]").fill("Review an order")
                 click("Review scope")

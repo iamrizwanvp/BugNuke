@@ -3,11 +3,12 @@
 from functools import partial
 
 from django.db import connection
-from django.db.models import F, Window
+from django.db.models import F, Q, Window
 from django.db.models.functions import RowNumber
 
 from backend.errors import HTTPException
 from backend import catalog as service
+from backend.results import case_view
 from .catalog_queries import resolve_revision
 from .identity_views import endpoint, project_transaction
 from .models import AuditEvent, CaseRevision, CatalogRevision
@@ -136,6 +137,29 @@ def source(request, response, user, principal, data, project_id, item_id):
             "automation", missing_status=404,
         )
     return service.retained_source(project_id, asset["digest"])
+
+
+@endpoint(["GET"], project=True)
+def selection(request, response, user, principal, data, project_id, item_id):
+    """Reopen a saved selection for manual checks. Suite approval remains separate."""
+    revision = query_revision(request)
+    with project_transaction(principal) as project:
+        suite = resolve_revision(
+            project, service.Reference(id=item_id, revision=revision), "suite", missing_status=404
+        )
+        keys = [(ref["id"], ref["revision"]) for ref in suite["case_refs"]]
+        if not keys:
+            return []
+        exact = Q()
+        for case_id, version in keys:
+            exact |= Q(case_id=case_id, revision=version)
+        rows = {
+            (str(row.case_id), row.revision): case_view(row)
+            for row in CaseRevision.objects.filter(exact, project_id=project)
+        }
+        if len(rows) != len(keys):
+            raise HTTPException(409, "A saved case revision is unavailable.")
+        return [rows[key] for key in keys]
 
 
 @endpoint(["GET"], project=True)

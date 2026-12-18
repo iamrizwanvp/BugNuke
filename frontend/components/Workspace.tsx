@@ -44,8 +44,9 @@ import {
 import { loadWorkspace, saveCase, saveManualRun } from "../lib/api";
 import { CaseAuthor } from "./CaseAuthor";
 import { CaseList } from "./CaseList";
+import { selectFocus } from "../lib/select-focus";
 import { GenerateCases } from "./GenerateCases";
-import { readCases, persistCase, type CaseSpec } from "../lib/business-cases";
+import { newId, readCases, persistCase, type CaseSpec } from "../lib/business-cases";
 
 import {
   loadSession,
@@ -89,6 +90,9 @@ type Sheet =
   | { type: "run"; run: Run }
   | {
       type: "new";
+      queue?: CaseSpec[];
+      total?: number;
+      build?: string;
       suite?: string;
       engine?: Engine;
       spec?: CaseSpec;
@@ -215,6 +219,8 @@ function ManualForm({
   environment: Environment;
   live: boolean;
   initial: {
+    queue?: CaseSpec[];
+    build?: string;
     suite?: string;
     engine?: Engine;
     spec?: CaseSpec;
@@ -227,7 +233,7 @@ function ManualForm({
   const effectiveEnvironment =
     initial.preview?.manifest.environment ?? environment;
   const [runId] = useState(
-    () => "MAN-" + (initial.preview?.run_id ?? crypto.randomUUID()),
+    () => "MAN-" + (initial.preview?.run_id ?? newId()),
   );
   function submit(e: FormEvent<HTMLFormElement>) {
     e.preventDefault();
@@ -270,15 +276,16 @@ function ManualForm({
     });
   }
   return (
-    <form onSubmit={submit}>
+    <form className="bn-form bn-manual" onSubmit={submit}>
       <p className="hint">
         Record a manual check in {effectiveEnvironment}.{" "}
         {live
           ? "The server stores the observation with the approved case revision."
           : "Results are saved in this browser."}
       </p>
+      <div className="bn-grid">
       <label>
-        Module
+        Platform
         <select
           disabled={!!initial.spec}
           value={engine}
@@ -310,7 +317,7 @@ function ManualForm({
           Build under test
           <input
             name="build"
-            defaultValue={initial.preview?.manifest.build}
+            defaultValue={initial.preview?.manifest.build ?? initial.build}
             readOnly={!!initial.preview}
             maxLength={160}
             required
@@ -319,9 +326,11 @@ function ManualForm({
           />
         </label>
       )}
+      </div>
       {initial.spec && (
         <div className="case-context">
-          <b>{initial.spec.actor}</b>
+          <b>{initial.spec.title}{initial.spec.revision && " · v" + initial.spec.revision}</b>
+          <p>{initial.spec.actor}</p>
           <p>{initial.spec.given}</p>
           <p>{initial.spec.when}</p>
           <small>
@@ -384,7 +393,8 @@ function ManualForm({
           </label>
           <label>
             Outcome
-            <select name="verdict">
+            <select name="verdict" required defaultValue="">
+              <option value="" disabled>Choose outcome</option>
               <option>Passed</option>
               <option>Failed</option>
             </select>
@@ -393,7 +403,7 @@ function ManualForm({
       )}
       <button className="primary" type="submit">
         <Check size={16} />
-        Save result
+        {initial.queue?.length ? "Save and continue" : "Save result"}
       </button>
     </form>
   );
@@ -577,14 +587,14 @@ export function Workspace() {
           saved,
           ...previous.filter((item) => item.id !== saved.id),
         ]);
-        setSheet({ type: "run", run: saved });
+        advance(saved);
       } else {
         const stored = JSON.parse(localStorage.getItem(storageKey) ?? "[]");
         const prev: Run[] = Array.isArray(stored) ? stored.filter(isRun) : [];
         const next = [r, ...prev.filter((item) => item.id !== r.id)];
         localStorage.setItem(storageKey, JSON.stringify(next));
         setManual(next);
-        setSheet({ type: "run", run: r });
+        advance(r);
       }
     } catch (err) {
       setNotice(
@@ -592,6 +602,16 @@ export function Workspace() {
       );
     } finally {
       setSaving(false);
+    }
+  }
+  function advance(saved: Run) {
+    const spec = sheet?.type === "new" && sheet.queue?.[0];
+    if (sheet?.type === "new" && spec) {
+      setSheet({...sheet, spec, suite: spec.title, engine: spec.engine,
+        build: saved.build, queue: sheet.queue?.slice(1)});
+    } else {
+      if (sheet?.type === "new" && sheet.total) setNotice(sheet.total + " manual results recorded.");
+      setSheet({ type: "run", run: saved });
     }
   }
   async function recordCase(c: CaseSpec) {
@@ -782,7 +802,7 @@ export function Workspace() {
           >
             <Search size={16} />
             <span>Search runs</span>
-            <kbd>âŒ˜ K</kbd>
+            <kbd>Ctrl K</kbd>
           </button>
           <div className="env toolbar-picker">
             <i />
@@ -827,6 +847,7 @@ export function Workspace() {
               className="primary"
               disabled={!canWrite}
               onClick={() => {
+                setNotice("");
                 if (live && section !== "Test library") {
                   navigate("Test library");
                   return;
@@ -885,7 +906,7 @@ export function Workspace() {
             <section className={section === "Test library" ? "bn-library" : "panel full settings-page"}>
               {section === "Test runs" && <div className="execution-engines">{engines.map(m => <button key={m} onClick={() => setModule(m)} aria-pressed={module === m}><EngineIcon engine={m}/><span><b>{m}</b><small>{engineInfo[m].tool}</small></span></button>)}</div>}
               {section === "Test runs" && <div className="panel-title execution-title"><div><h2>Recent executions</h2><small>Recorded results remain linked to their case revision</small></div></div>}
-              <div className="tabs" aria-label="Filter by module">
+              <div className="tabs" aria-label="Filter by platform">
                 {(["All", ...engines] as const).map((m) => (
                   <button
                     aria-pressed={module === m}
@@ -906,11 +927,21 @@ export function Workspace() {
               ) : (
                 <div className="library repository-list">
                   <CaseList
-                    cases={businessCases.filter(c => module === "All" || module === c.engine)}
+                    key={projectId}
+                    project={projectId}
+                    catalog={catalog}
+                    onSuite={entry => {setNotice(""); setCatalog(prev => [entry, ...prev]);}}
+                    cases={businessCases}
+                    platform={module}
+                    resetPlatform={() => setModule("All")}
                     live={live}
                     canWrite={canWrite}
-                    edit={existing => setSheet({type: "author", existing})}
-                    record={spec => setSheet({type: "new", suite: spec.title, engine: spec.engine, spec})}
+                    edit={existing => {setNotice(""); setSheet({type: "author", existing});}}
+                    record={([spec,...queue]) => {
+                      setNotice("");
+                      setSheet({type: "new", suite: spec.title, engine: spec.engine, spec,
+                        queue, total: queue.length ? queue.length + 1 : undefined});
+                    }}
                   />
                   {!live &&
                     engines
@@ -1207,11 +1238,12 @@ export function Workspace() {
       )}
       {sheet && (
         <Dialog
+          key={sheet.type === "new" ? sheet.queue?.length : sheet.type}
           title={
             sheet.type === "generate" ? "Generate test cases" : sheet.type === "author"
-              ? sheet.existing ? "Review test case" : "Create test case"
+              ? sheet.existing?.revision ? "Review test case" : "Create test case"
               : sheet.type === "new"
-                ? "New manual run"
+                ? sheet.total ? "Manual retest · " + (sheet.total - (sheet.queue?.length ?? 0)) + " of " + sheet.total : "New manual run"
                 : sheet.type === "search"
                   ? "Search runs"
                   : sheet.run.name
@@ -1224,7 +1256,7 @@ export function Workspace() {
           }}
         >
           {notice && <p role="alert">{notice}</p>}
-          <fieldset className="editor-fields" disabled={saving}>
+          <fieldset className="editor-fields" disabled={saving} {...selectFocus}>
             {sheet.type === "generate" && selected && (
               <GenerateCases key={projectId + env} canExplore={selected.role === "maintainer"} project={projectId} name={selected.name} target={target}
                 environment={env} engine={module === "All" ? "Web UI" : module}
@@ -1240,13 +1272,15 @@ export function Workspace() {
             )}
             {sheet.type === "author" && (
               <CaseAuthor
+                cases={businessCases}
                 roles={Array.from(new Set(target?.profile?.accounts.map(a => a.role) ?? []))}
                 environment={env}
                 columnNames={Array.from(new Set(businessCases.flatMap(c => c.custom_columns?.map(col => col.name) ?? [])))}
                 demo={!live}
                 catalog={catalog}
                 allowApproval={canApprove}
-                readOnly={!canWrite}
+                readOnly={!canWrite || (!!sheet.existing?.revision && !businessCases.some(c =>
+                  c.id === sheet.existing?.id && c.revision === sheet.existing.revision))}
                 existing={sheet.existing}
                 engine={module === "All" ? "Web UI" : module}
                 save={recordCase}

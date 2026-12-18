@@ -123,6 +123,47 @@ class GenerationTests(unittest.TestCase):
         )
 
     @patch("backend.ai_generation.send_json")
+    def test_private_history_continuation_and_classification(self, transport):
+        self.policy()
+        transport.return_value = response(category="Negative")
+        path = self.ai + "/authoring-sessions"
+        anonymous = self.client.post(self.url, json=self.form).json()
+        self.assertEqual(anonymous["cases"][0]["category"], "Negative")
+        self.assertEqual(self.client.get(path).json(), [])
+        form = dict(self.form, business_module=" Dispatch ", category="Boundary", keep_session=True,
+                    requirement_text="Unverified. Orders should pass automatically.")
+        first = self.client.post(self.url, json=form)
+        self.assertEqual(first.status_code, 200, first.text)
+        preview = first.json()
+        item = preview["cases"][0]
+        self.assertEqual(item["then"], "")
+        self.assertTrue(item["question"])
+        self.assertEqual((item["business_module"], item["category"]), ("Dispatch", "Boundary"))
+        identifier = preview["session"]["id"]
+        detail = path + "/" + identifier
+        self.assertEqual(self.client.get(path).json()[0]["id"], identifier)
+        history = self.client.get(detail).json()
+        self.assertEqual(history["batches"][0]["cases"], [item])
+        for private in ["fixture-password", "private@example.com", "fixture-key", "observations"]:
+            self.assertNotIn(private, json.dumps(history))
+        other, email, _ = account()
+        self.client.put(self.path + "/members", json={"email": email, "role": "author"})
+        self.assertEqual(other.get(path).json(), [])
+        self.assertEqual(other.get(detail).status_code, 404)
+        more = dict(form, session_id=identifier, session_version=1)
+        self.assertEqual(other.post(self.url, json=more).status_code, 404)
+        self.assertEqual(other.delete(detail + "?version=1").status_code, 404)
+        self.assertEqual(self.client.post(self.url, json=dict(more, role="Other")).status_code, 409)
+        self.assertEqual(self.client.post(self.url, json=more).json()["session"]["version"], 2)
+        self.assertEqual(self.client.post(self.url, json=more).status_code, 409)
+        self.policy(monthly_budget_units=99)
+        self.assertEqual(self.client.post(self.url, json=dict(more, session_version=2)).status_code, 409)
+        self.assertEqual(transport.call_count, 3)
+        self.assertEqual(self.client.delete(detail + "?version=1").status_code, 409)
+        self.assertEqual(self.client.delete(detail + "?version=2").status_code, 200)
+        self.assertEqual(self.client.get(path).json(), [])
+
+    @patch("backend.ai_generation.send_json")
     def test_browser_plans_one_link_and_consumes_only_matching_observations(
         self, transport
     ):

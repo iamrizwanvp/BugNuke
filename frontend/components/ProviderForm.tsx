@@ -1,6 +1,7 @@
 "use client";
 
-import { useEffect, useRef, useState, type FormEvent, type SyntheticEvent } from "react";
+import { useEffect, useRef, useState, type FormEvent } from "react";
+import { selectFocus } from "../lib/select-focus";
 import { RefreshCw } from "lucide-react";
 import { request } from "../lib/api";
 
@@ -30,17 +31,11 @@ type Props = {
   onSave: (event: FormEvent<HTMLFormElement>) => void;
 };
 
-function markPointer(e: SyntheticEvent) {
-  if (!(e.target instanceof HTMLSelectElement)) return;
-  if (e.type === "pointerdown") e.target.dataset.pointer = "true";
-  else delete e.target.dataset.pointer;
-}
-
 export function ProviderForm({ base, saved, disabled, onSave, lastSaved }: Props) {
   const recent = saved.find(p => p.id === lastSaved);
   const [provider, setProvider] = useState(recent?.provider ?? "gemini");
   return <form className="ai-provider-form" onSubmit={onSave}
-    onPointerDown={markPointer} onKeyDown={markPointer} onBlur={markPointer}>
+    {...selectFocus}>
     <fieldset disabled={disabled}>
       <h3>Add a model</h3>
       <label>Provider

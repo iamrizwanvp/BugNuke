@@ -2,11 +2,12 @@
 import { useState } from "react";
 import { engines, type Engine } from "../lib/workspace";
 import { ReferenceSelect } from "./Catalog";
+import { ClassificationFields } from "./ClassificationFields";
 import type { CatalogItem } from "../lib/catalog";
 import { newId, examples, type CaseSpec } from "../lib/business-cases";
 
 export function CaseAuthor({
-  roles, environment, columnNames, demo,
+  roles, environment, columnNames, demo, cases,
   existing,
   engine,
   save,
@@ -15,6 +16,7 @@ export function CaseAuthor({
   catalog = [],
 }: {
   roles: string[];
+  cases: CaseSpec[];
   environment: string;
   columnNames: string[];
   demo: boolean;
@@ -37,6 +39,11 @@ export function CaseAuthor({
   const [example, setExample] = useState(demo ? "above" : "custom"),
     [reviewed, setReviewed] = useState(false);
   const columns = draft.custom_columns ?? [];
+  const classified = {
+    ...draft,
+    business_module: draft.business_module?.trim() || undefined,
+    category: draft.category?.trim() || undefined,
+  };
   const names = columns.map(c => c.name.trim().toLowerCase());
   const validColumns = names.every(Boolean) && new Set(names).size === names.length;
   function updateColumns(next: typeof columns) {
@@ -82,11 +89,11 @@ export function CaseAuthor({
       onSubmit={(e) => {
         e.preventDefault();
         if (ready && reviewed && allowApproval)
-          save({ ...draft, approved: true });
+          save({ ...classified, approved: true });
       }}
     >
       <fieldset className="editor-fields" disabled={readOnly}>
-        <p className="bn-context">{environment} &middot; {existing ? "Revision " + (existing.revision ?? 1) : "New draft"} &middot; {roles.length ? "Choose a saved role or enter your own." : "Enter any test role."}</p>
+        <p className="bn-context">{environment} &middot; {existing?.revision ? "Revision " + existing.revision : "New draft"} &middot; {roles.length ? "Choose a saved role or enter your own." : "Enter any test role."}</p>
         <div className="bn-grid">
         {demo && !existing && (
           <label>
@@ -113,7 +120,7 @@ export function CaseAuthor({
           </label>
         )}
         <label>
-          Testing module
+          Platform
           <select
             value={draft.engine}
             onChange={(e) => change("engine", e.target.value)}
@@ -123,6 +130,7 @@ export function CaseAuthor({
             ))}
           </select>
         </label>
+        <ClassificationFields cases={cases} catalog={catalog} values={draft} onChange={change}/>
         {catalog.length > 0 && (
           <details className="bn-wide"><summary>Link requirements and automation</summary>
           <div className="bn-grid">
@@ -324,7 +332,7 @@ export function CaseAuthor({
             className="secondary"
             type="button"
             disabled={!draft.title.trim() || !validColumns}
-            onClick={() => save({ ...draft, approved: false })}
+            onClick={() => save({ ...classified, approved: false })}
           >
             Save draft
           </button>

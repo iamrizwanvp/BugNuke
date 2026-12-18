@@ -207,6 +207,20 @@ class RunnerPairing(models.Model):
         db_table = "runner_pairing"
 
 
+class AuthoringSession(models.Model):
+    id = models.UUIDField(primary_key=True)
+    project_id = models.UUIDField()
+    user_id = models.UUIDField()
+    updated_at = models.DateTimeField(auto_now=True)
+    version = models.IntegerField()
+    summary = models.BinaryField()
+    payload = models.BinaryField()
+
+    class Meta:
+        managed = False
+        db_table = "authoring_session"
+
+
 class BrowserExploration(models.Model):
     id = models.UUIDField(primary_key=True)
     project_id = models.UUIDField()
