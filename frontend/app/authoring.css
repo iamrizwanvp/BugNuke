@@ -340,3 +340,32 @@ dialog:has(.bn-generation) .icon { width: 44px; height: 44px; padding: 0; flex-s
   .search-button kbd { display: none; }
   .search-button { white-space: nowrap; }
 }
+
+/* Approved net order decisions */
+.bn-decisions, .bn-order-editor { grid-column:1/-1; width:100%; min-width:0; color:#20253b; font-size:14px; overflow-wrap:anywhere; }
+.bn-decisions { margin:0 0 16px; background:#f5f6fc; border-radius:16px; }
+.bn-decisions > summary { display:flex; align-items:center; gap:10px; min-height:48px; padding:0 18px; font-weight:600; cursor:pointer; }
+.bn-decisions > summary svg:first-child {color:#5943cb}
+.bn-decisions > summary svg:last-child {margin-left:auto}
+.bn-decisions[open] summary svg:last-child {transform:rotate(180deg)}
+.bn-decision-body,.bn-order-editor { display:grid; grid-template-columns:minmax(0,1fr); gap:14px; justify-items:start; line-height:1.5; }
+.bn-decision-body {padding:8px 18px 18px}
+.bn-decision-body p,.bn-order-editor p {margin:0}
+.bn-decision-body small,.bn-order-editor small {display:block; color:#515c72; font-size:13px}
+.bn-decision-actions,.bn-order-fields {display:flex; flex-wrap:wrap; gap:12px; align-items:end; width:100%}
+.bn-decision-actions label,.bn-order-fields label {flex:1 1 185px; display:grid; min-width:0; gap:6px}
+.bn-decisions select,.bn-order-fields :is(select,input) {background-color:white; color:#20253b; min-height:44px; border:1px solid #cad1e2; border-radius:12px; padding:8px 12px; min-width:0; width:100%; font:inherit}
+.bn-decisions select,.bn-order-fields select {appearance:none; padding-right:34px; background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='16' height='16' viewBox='0 0 16 16'%3E%3Cpath d='M3 6l5 5 5-5' fill='none' stroke='%23445168' stroke-width='1.6'/%3E%3C/svg%3E"); background-repeat:no-repeat; background-position:right 12px center}
+.bn-decision-row { display:grid; width:100%; grid-template-columns:minmax(0,1fr) minmax(0,1.6fr) auto; gap:12px; align-items:center; border-top:1px solid #dce1ee; padding-top:12px }
+.bn-decision-row b { color:#5342ad; font-size:13px }
+.bn-decisions button { min-height:44px; max-width:100% }
+@media(max-width:760px){.bn-decision-row {grid-template-columns:1fr;gap:5px}}
+
+.catalog-editor .bn-order-editor label { margin:0; min-height:44px; }
+.bn-order-check summary { cursor:pointer; display:flex; align-items:center; min-height:44px; color:#5140be; font-weight:600; }
+.bn-order-check summary::before { content:"+"; margin-right:6px }
+.bn-order-check[open] summary::before { content:"−" }
+.bn-order-check select { display:block; margin:6px 0; }
+.bn-order-check p { font-weight:600 }
+.bn-order-check small { margin-top:5px }
+.bn-decision-row > div {min-width:0}

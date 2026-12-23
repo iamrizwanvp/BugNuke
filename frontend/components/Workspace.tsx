@@ -43,6 +43,7 @@ import {
 
 import { loadWorkspace, saveCase, saveManualRun } from "../lib/api";
 import { CaseAuthor } from "./CaseAuthor";
+import { OrderDecisions } from "./OrderDecisions";
 import { CaseList } from "./CaseList";
 import { selectFocus } from "../lib/select-focus";
 import { GenerateCases } from "./GenerateCases";
@@ -926,6 +927,12 @@ export function Workspace() {
                 />
               ) : (
                 <div className="library repository-list">
+                  {live && selected && canWrite && <OrderDecisions key={selected.id} project={selected.id}
+                    catalog={catalog} cases={businessCases} openCatalog={() => navigate("Project catalog")}
+                    onSaved={item => {
+                      setModule("All");
+                      setBusinessCases(prev => [item, ...prev.filter(c => c.id !== item.id)]);
+                    }}/>}
                   <CaseList
                     key={projectId}
                     project={projectId}

@@ -104,9 +104,10 @@ from .runner_views import urlpatterns as runner_patterns
 
 urlpatterns += runner_patterns
 
-from . import ai_views, authoring_history, draft_views
+from . import ai_views, authoring_history, draft_views, order_views
 
 urlpatterns += [
+    path("api/v1/projects/<uuid:project_id>/catalog/<uuid:item_id>/order-cases", order_views.preview),
     path("api/v1/projects/<uuid:project_id>/ai/case-drafts", draft_views.generate),
     path("api/v1/projects/<uuid:project_id>/ai/authoring-sessions", authoring_history.history),
     path("api/v1/projects/<uuid:project_id>/ai/authoring-sessions/<uuid:session_id>", authoring_history.detail),

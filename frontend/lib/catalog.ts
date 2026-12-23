@@ -6,7 +6,15 @@ export type CatalogKind =
   | "dataset"
   | "suite"
   | "automation";
+export type OrderPolicy = {
+  role: string;
+  threshold_paise: number;
+  equality: "Pending" | "Released" | "Unknown";
+  reserve_on_release: boolean;
+  no_posting: boolean;
+};
 export type CatalogItem = {
+  order_policy?: OrderPolicy;
   id: string;
   revision: number;
   kind: CatalogKind;

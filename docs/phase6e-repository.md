@@ -1,5 +1,7 @@
 # Phase 6E · Organize, resume and retest
 
+For INR approval boundaries, use [Order decisions](phase6e1-order-decisions.md) with an approved requirement.
+
 ## Pick cases for a release
 
 1. Open **Test repository**. Set **Business module** to a product area such as Dispatch, then **Category** to Boundary. Choose a platform or leave **All** active. On a phone, tap the sliders next to the search field for filters.

@@ -15,6 +15,7 @@ from backend.results import case_view, run_view
 from .catalog_queries import resolve_revision
 from .database import runtime_transaction
 from . import result_writes
+from .order_views import check_decision
 from .identity_views import endpoint, project_transaction
 from .models import AuditEvent, CaseRevision, ManualResult
 
@@ -87,6 +88,7 @@ def save_case(request, response, user, principal, data, project_id, case_id):
             .order_by("-revision")
             .first()
         )
+        check_decision(project_id, case_id, definition, head.definition if head else None)
         version = head.revision if head else 0
         if head and head.definition == definition and data.revision in (version, version - 1):
             return case_view(head)

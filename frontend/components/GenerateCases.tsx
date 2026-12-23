@@ -95,7 +95,7 @@ export function GenerateCases({project, name, target, environment, engine, catal
   const [selected, setSelected] = useState<string[]>([]);
   const [saved, setSaved] = useState<string[]>([]);
   const roles = Array.from(new Set(target?.profile?.accounts.map(a => a.role) ?? []));
-  const requirements = catalog.filter(item => item.kind === "requirement" && item.approved);
+  const requirements = catalog.filter(item => item.kind === "requirement" && item.approved && !item.order_policy);
   const path = "/projects/" + project;
   const historyPath = path + "/ai/authoring-sessions";
   const [history, setHistory] = useState<HistoryRow[]>([]);

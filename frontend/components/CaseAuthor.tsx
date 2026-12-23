@@ -38,6 +38,8 @@ export function CaseAuthor({
   );
   const [example, setExample] = useState(demo ? "above" : "custom"),
     [reviewed, setReviewed] = useState(false);
+  const decision = catalog.find(item => item.order_policy && item.id === existing?.requirement_ref?.id
+    && item.revision === existing?.requirement_ref?.revision);
   const columns = draft.custom_columns ?? [];
   const classified = {
     ...draft,
@@ -93,6 +95,8 @@ export function CaseAuthor({
       }}
     >
       <fieldset className="editor-fields" disabled={readOnly}>
+        {decision && <p className="bn-context">Calculated from {decision.title} · v{decision.revision} · {decision.source}. Revise the decision table to change the expectation.</p>}
+        <fieldset disabled={!!decision}>
         <p className="bn-context">{environment} &middot; {existing?.revision ? "Revision " + existing.revision : "New draft"} &middot; {roles.length ? "Choose a saved role or enter your own." : "Enter any test role."}</p>
         <div className="bn-grid">
         {demo && !existing && (
@@ -148,7 +152,7 @@ export function CaseAuthor({
                 label={"Linked " + kind}
                 kind={kind}
                 value={draft[(kind + "_ref") as "module_ref"]}
-                items={catalog}
+                items={decision ? catalog : catalog.filter(item => !item.order_policy)}
                 change={(ref) => {
                   setDraft((d) => {
                     const requirement =
@@ -311,6 +315,7 @@ export function CaseAuthor({
           <button type="button" className="secondary" disabled={columns.length >= 50}
             onClick={() => updateColumns([...columns, {name:"", value:""}])}>Add column</button>
         </section>
+        </fieldset>
         <p className="hint" role="status">
           {draft.question.trim()
             ? "Needs clarification. Save this draft and confirm the rule with the workflow owner."
@@ -331,7 +336,7 @@ export function CaseAuthor({
           <button
             className="secondary"
             type="button"
-            disabled={!draft.title.trim() || !validColumns}
+            disabled={!!decision || !draft.title.trim() || !validColumns}
             onClick={() => save({ ...classified, approved: false })}
           >
             Save draft

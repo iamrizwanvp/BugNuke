@@ -11,6 +11,7 @@ from pydantic import Field, model_validator
 from sqlalchemy import text
 
 from .identity import Input
+from .order_rules import OrderPolicy
 from .storage import blob_path, write_blob
 
 Kind = Literal["module", "workflow", "requirement", "dataset", "suite", "automation"]
@@ -23,6 +24,7 @@ class Reference(Input):
 
 
 class Definition(Input):
+    order_policy: OrderPolicy | None = None
     kind: Kind
     title: str = Field(min_length=1, max_length=160)
     content: str = Field(default="", max_length=6000)
@@ -38,6 +40,10 @@ class Definition(Input):
 
     @model_validator(mode="after")
     def valid_definition(self):
+        if self.order_policy:
+            if self.kind != "requirement":
+                raise ValueError("Order policies belong to requirements.")
+            self.content = self.order_policy.clause()
         if not self.title.strip():
             raise ValueError("Enter a title.")
         if self.module_ref and self.kind not in ("workflow", "requirement"):

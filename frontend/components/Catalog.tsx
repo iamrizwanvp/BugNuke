@@ -9,7 +9,8 @@ import {
   type CatalogItem,
   type Reference,
 } from "../lib/catalog";
-import type { CaseSpec } from "../lib/business-cases";
+import { PolicyEditor } from "./OrderDecisions";
+import { newId, type CaseSpec } from "../lib/business-cases";
 
 const kinds: CatalogKind[] = [
   "module",
@@ -80,7 +81,7 @@ export function Catalog({
     setPreview("");
     setRows("[]");
     setDraft({
-      id: crypto.randomUUID(),
+      id: newId(),
       revision: 0,
       kind: "module",
       title: "",
@@ -108,7 +109,7 @@ export function Catalog({
       setDraft({
         ...item,
         ...source,
-        approved: writable && !approver ? false : item.approved,
+        approved: item.order_policy || (writable && !approver) ? false : item.approved,
       });
     } catch (e) {
       setMessage(e instanceof Error ? e.message : "Could not open entry.");
@@ -131,7 +132,7 @@ export function Catalog({
         approved: draft.approved,
         ...(draft.kind === "workflow" ? { module_ref: draft.module_ref } : {}),
         ...(draft.kind === "requirement"
-          ? { workflow_ref: draft.workflow_ref }
+          ? { workflow_ref: draft.workflow_ref, order_policy: draft.order_policy }
           : {}),
         ...(draft.kind === "dataset" ? { rows: JSON.parse(rows) } : {}),
         ...(draft.kind === "suite" ? { case_refs: draft.case_refs ?? [] } : {}),
@@ -189,6 +190,7 @@ export function Catalog({
                     ...draft,
                     kind: e.target.value as CatalogKind,
                     approved: false,
+                    order_policy: undefined,
                     module_ref: undefined,
                     workflow_ref: undefined,
                     case_refs: [],
@@ -209,7 +211,9 @@ export function Catalog({
                 onChange={(e) => change("title", e.target.value)}
               />
             </label>
-            <label>
+            {draft.kind === "requirement" && <PolicyEditor policy={draft.order_policy}
+              update={order_policy => setDraft({...draft, order_policy, approved:false})}/>}
+            {!draft.order_policy && <label>
               Rule or description
               <textarea
                 aria-label="Rule or description"
@@ -218,10 +222,11 @@ export function Catalog({
                 value={draft.content}
                 onChange={(e) => change("content", e.target.value)}
               />
-            </label>
+            </label>}
             <label>
               Source and revision
               <input
+                required={!!draft.order_policy && draft.approved}
                 maxLength={1000}
                 value={draft.source}
                 onChange={(e) => change("source", e.target.value)}
@@ -358,6 +363,7 @@ export function Catalog({
         </form>
       ) : (
         <div className="library">
+          {items.some(i => i.order_policy && i.approved) && <p className="hint">Open Test repository → Order decisions to review boundaries and save drafts.</p>}
           {items.map((item) => (
             <div className="suite" key={item.id}>
               <button

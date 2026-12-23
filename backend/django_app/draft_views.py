@@ -22,6 +22,7 @@ from .models import (
     AIAgentPolicy,
     AIProviderConfig,
     AIUsageEvent,
+    CatalogRevision,
     MemoryRevision,
     ProjectEnvironment,
 )
@@ -39,6 +40,8 @@ def reviewed_rules(project_id, data):
         requirement = resolve_revision(
             project_id, data.requirement, "requirement", True
         )
+        if requirement.get("order_policy"):
+            raise HTTPException(422, "Use Order decisions for this structured requirement.")
         rules.append(
             {
                 "rule": requirement["content"],
@@ -72,6 +75,11 @@ def reviewed_rules(project_id, data):
         item = row["definition"]
         return len(terms & feature_terms(item["title"] + " " + item["content"]))
 
+    # Memory linked to a structured decision must use the same calculation path.
+    structured = {str(i) for i in CatalogRevision.objects.filter(
+        project_id=project_id, kind="requirement", definition__has_key="order_policy"
+    ).values_list("id", flat=True)} if confirmed else set()
+    confirmed = [r for r in confirmed if r["definition"]["source"]["id"] not in structured]
     for row in sorted(confirmed, key=score, reverse=True)[:5]:
         if not score(row):
             break

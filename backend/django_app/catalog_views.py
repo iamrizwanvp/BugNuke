@@ -10,6 +10,7 @@ from backend.errors import HTTPException
 from backend import catalog as service
 from backend.results import case_view
 from .catalog_queries import resolve_revision
+from .order_views import lock_rules
 from .identity_views import endpoint, project_transaction
 from .models import AuditEvent, CaseRevision, CatalogRevision
 
@@ -40,6 +41,8 @@ def save(request, response, user, principal, data, project_id, item_id):
         else ("maintainer", "reviewer", "author")
     )
     with project_transaction(principal, *roles) as scoped_project:
+        if data.kind in ("requirement", "module", "workflow"):
+            lock_rules(scoped_project)
         with connection.cursor() as cursor:
             cursor.execute(
                 "SELECT pg_advisory_xact_lock(hashtextextended(%s, 0))",

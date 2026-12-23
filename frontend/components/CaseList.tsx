@@ -137,7 +137,8 @@ export function CaseList({ cases, canWrite, live, platform, resetPlatform, catal
     } finally { setBusy(false); }
   }
   function copy(c: CaseSpec) {
-    edit({...c, id: newId(), revision: undefined, approved: false, automation_ref: undefined,
+    const structured = catalog.some(r => r.id === c.requirement_ref?.id && r.order_policy);
+    edit({...c, ...(structured ? {requirement_ref: undefined, rule:"", source:"", question:"Confirm a rule for this new scenario."} : {}), id: newId(), revision: undefined, approved: false, automation_ref: undefined,
       title: ("Copy of " + c.title).slice(0,160)});
   }
 
