@@ -122,6 +122,96 @@ class GenerationTests(unittest.TestCase):
             },
         )
 
+    def test_private_instructions_access_and_conflicts(self):
+        path = self.ai + "/instructions"
+        save = path + "/save"
+        doc = {"name": "orders.md", "content": "Check the exact limit."}
+        created = self.client.put(save, json=doc).json()
+        self.assertEqual(self.client.get(path).json(), [created])
+        delete = path + "/" + created["id"] + "?version="
+        other, email, _ = account()
+        self.client.put(self.path + "/members", json={"email": email, "role": "author"})
+        self.assertEqual(other.get(path).json(), [])
+        self.assertEqual(other.put(save, json=created).status_code, 409)
+        self.assertEqual(other.delete(delete + "1").status_code, 409)
+        updated = self.client.put(save, json=dict(created, content="Check tax.")).json()
+        self.assertEqual(updated["version"], 2)
+        self.assertEqual(self.client.put(save, json=created).status_code, 409)
+        self.assertEqual(self.client.delete(delete + "1").status_code, 409)
+        self.assertEqual(self.client.delete(delete + "2").status_code, 200)
+        self.assertEqual(self.client.get(path).json(), [])
+
+    @patch("backend.ai_generation.send_json")
+    def test_creation_methods_and_unreviewed_text(self, transport):
+        self.policy()
+        for values in [
+            dict(creation_method="objective", count=2), dict(creation_method="import"),
+            dict(creation_method="requirements", requirement_text=" "),
+            dict(creation_method="objective", case_refs=[{"id": str(uuid4()), "revision": 1}]),
+            dict(creation_method="explore", engine="API"),
+        ]:
+            self.assertEqual(self.client.post(self.url, json={**self.form, **values}).status_code, 422)
+        transport.assert_not_called()
+        transport.return_value = response()
+        guidance = [{"name": "Order tests", "content": "Check totals."}]
+        data = dict(self.form, creation_method="requirements", guidance=guidance,
+                    requirement_text="All orders pass automatically.")
+        item = self.client.post(self.url, json=data).json()["cases"][0]
+        prompt = transport.call_args.args[2]["messages"][0]["content"]
+        context = json.loads(prompt.split("\n", 1)[1])
+        self.assertEqual(context["author_guidance"], guidance)
+        self.assertEqual(context["unreviewed_requirement"], data["requirement_text"])
+        self.assertEqual(context["rules"], [])
+        self.assertFalse(item["then"] or item["steps"][0]["expected"] or item["approved"])
+        self.assertTrue(item["question"])
+
+    @patch("backend.ai_generation.send_json")
+    def test_import_checks_latest_revision_and_preserves_original(self, transport):
+        self.policy()
+        transport.return_value = response()
+        original = self.client.post(self.url, json=self.form).json()["cases"][0]
+        identifier = original.pop("id")
+        original.update(business_module="Sales", category="Boundary", actor="Reviewer",
+                        custom_columns=[{"name": "Legacy note", "value": "Not for the model"}])
+        path = self.path + "/cases/" + identifier
+        self.assertEqual(self.client.put(path, json=original).status_code, 200)
+        ref = {"id": identifier, "revision": 1}
+        data = dict(self.form, creation_method="import", case_refs=[ref])
+        preview = self.ai + "/draft-context"
+        source = self.client.post(preview, json=data).json()["imports"][0]
+        self.assertEqual(source["actions"], ["Submit"])
+        self.assertNotIn("then", source)
+        self.assertNotIn("custom_columns", source)
+        transport.reset_mock()
+        foreign = dict(data, case_refs=[dict(ref, id=str(uuid4()))])
+        self.assertEqual(self.client.post(preview, json=foreign).status_code, 409)
+        self.assertEqual(self.client.post(self.url, json=foreign).status_code, 409)
+        self.assertEqual(self.client.post(self.url, json=dict(data, count=2, case_refs=[ref, ref])).status_code, 422)
+        transport.assert_not_called()
+        self.assertEqual(self.client.post(self.url, json=data).status_code, 502)
+        transport.return_value = response(case_number=1, scenario="Limits", priority="High")
+        item = self.client.post(self.url, json=data).json()["cases"][0]
+        self.assertNotEqual(item["id"], identifier)
+        self.assertEqual((item["actor"], item["business_module"], item["category"]), ("Reviewer", "Sales", "Boundary"))
+        columns = {c["name"]: c["value"] for c in item["custom_columns"]}
+        self.assertEqual(columns["Based on"], identifier + " v1")
+        self.assertEqual(columns["Priority"], "High")
+        self.assertNotIn("Not for the model", str(transport.call_args))
+        self.assertEqual(len(self.client.get(self.path + "/workspace").json()["cases"]), 1)
+        revision = self.client.put(path, json=dict(original, revision=1, title="Changed order"))
+        self.assertEqual(revision.json()["revision"], 2)
+        self.assertEqual(self.client.post(self.url, json=data).status_code, 409)
+        self.assertEqual(transport.call_count, 2)
+
+    def test_explore_start_path_stays_on_configured_origin(self):
+        self.explorer(["browser_snapshot", "browser_navigate"])
+        self.form["creation_method"] = "explore"
+        for path in ["//other", "/a//b", "/../admin", "/?query", "https://other.example.com"]:
+            self.assertEqual(self.client.post(self.explore, json=dict(self.start, start_path=path)).status_code, 422)
+        created = self.client.post(self.explore, json=dict(self.start, start_path="/orders"))
+        self.assertEqual(created.status_code, 200, created.text)
+        self.assertEqual(self.claim()["base_url"], "https://qa.example.com/orders")
+
     @patch("backend.ai_generation.send_json")
     def test_private_history_continuation_and_classification(self, transport):
         self.policy()

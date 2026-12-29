@@ -1,7 +1,9 @@
 """Visible authoring and paired MCP test on a disposable local BUGNUKE instance."""
 
 import argparse
+import io
 import json
+import zipfile
 import secrets
 import subprocess
 import sys
@@ -103,7 +105,16 @@ class FixtureModel(BaseHTTPRequestHandler):
                     }
                 ]
             }
-            if context["rules"]:
+            if context.get("repository_cases"):
+                assert context["author_guidance"][0]["content"] == "Cover fulfillment."
+                assert len(context["repository_cases"]) == 2
+                assert all("then" not in c and "expected" not in c for c in context["repository_cases"])
+                result["cases"] = [
+                    {**result["cases"][0], "case_number": c["number"], "scenario": "Order review",
+                     "priority": "High", "title": "Refine " + c["title"]}
+                    for c in context["repository_cases"]
+                ]
+            elif context["rules"]:
                 assert context["rules"] == [{"number": 1, "content": ORDER_RULE}]
                 result["cases"] = [
                     {
@@ -137,9 +148,9 @@ def verify(args, folder, portal):
         browser = p.chromium.launch(
             headless=False,
             slow_mo=110,
-            args=["--disable-gpu", "--single-process", "--disable-software-rasterizer"],
+            args=["--disable-gpu"],
         )
-        page = browser.new_page(viewport={"width": 1440, "height": 950})
+        page = browser.new_context(viewport={"width": 1440, "height": 950}).new_page()
         page.set_default_timeout(15000)
         api = page.request
         auth = api.post(
@@ -246,6 +257,11 @@ def verify(args, folder, portal):
             page.locator("select[aria-label=Environment]").select_option(label="QA")
             click("Generate with AI")
             q = page.locator
+            explore = page.get_by_role("button", name="Explore URL", exact=True)
+            explore.focus()
+            explore.press("Space")
+            expect(explore).to_have_attribute("aria-pressed", "true")
+            q(".bn-tools summary").last.click()
             q(".bn-generation [name=feature]").fill("Orders approval")
             q(".bn-generation [name=instructions]").fill(
                 "Review an order from the Orders page."
@@ -264,10 +280,6 @@ def verify(args, folder, portal):
                 })
                 expect(page.get_by_label("Requirement excerpt")).to_have_value("A lead reviews dispatch orders.")
                 q(".bn-document summary").click()
-            explore = page.get_by_label("Explore with Playwright")
-            explore.focus()
-            explore.press("Space")
-            expect(explore).to_be_checked()
             page.get_by_label("Paired runner").select_option(label="QA workstation")
             page.get_by_label("Sign in as").select_option(index=1)
             for width in (1440, 768, 390, 320, 390):
@@ -301,7 +313,7 @@ def verify(args, folder, portal):
                     page.set_viewport_size({"width": width, "height": 950})
                     page.wait_for_timeout(180)
                     assert page.evaluate("""() => [document.documentElement, ...document.querySelectorAll(
-                      'dialog[open],.bn-generation,.bn-pick,.bn-review,.bn-preview,.bn-more')
+                      'dialog[open],.bn-generation,.bn-pick,.bn-review,.bn-preview,.bn-more,.bn-methods,.bn-case-picker,.bn-case-detail')
                       ].every(e=>e.scrollWidth<=e.clientWidth+1)"""), (stage, width)
                     if args.output:
                         page.screenshot(path=str(args.output / f"{stage}-{width}.png"))
@@ -331,6 +343,7 @@ def verify(args, folder, portal):
                 click("Test repository")
                 page.locator("select[aria-label=Environment]").select_option(label="QA")
                 click("Generate with AI")
+                q(".bn-scope button").click()
                 expect(page.get_by_role("button", name="Resume Orders approval")).to_be_visible()
                 widths("sessions")
                 page.set_viewport_size({"width": 1440, "height": 950})
@@ -360,15 +373,21 @@ def verify(args, folder, portal):
             if not args.gemini_key_file:
                 page.keyboard.press("Escape")
                 click("Generate with AI")
+                q(".bn-scope button").click()
                 click("Resume Orders approval")
                 expect(q(".bn-preview article")).to_have_count(2)
                 expect(q(".bn-preview article input").first).to_be_disabled()
                 expect(q(".bn-preview article input").last).to_be_enabled()
                 page.keyboard.press("Escape")
                 click("Generate with AI")
+                q(".bn-scope button").click()
                 click("Delete session Orders approval")
                 click("Delete")
                 expect(q(".bn-session-list button")).to_have_count(0)
+                click("Back to brief")
+                widths("objective")
+                page.set_viewport_size({"width": 1440, "height": 950})
+                q(".bn-tools summary").last.click()
                 q(".bn-generation [name=feature]").fill("Orders approval")
                 q(".bn-generation [name=instructions]").fill("Review an order")
                 click("Review scope")
@@ -388,6 +407,30 @@ def verify(args, folder, portal):
                 page.reload()
                 click("Test repository")
                 click("Generate with AI")
+                click("Requirements")
+                excerpt = page.get_by_label("Requirement excerpt")
+                expect(page.get_by_role("button", name="Review scope")).to_be_disabled()
+                with io.BytesIO() as buf:
+                    with zipfile.ZipFile(buf, "w", zipfile.ZIP_DEFLATED) as archive:
+                        archive.writestr("word/document.xml", '<w:document xmlns:w="urn:word">'
+                                         '<w:p><w:t>Review orders.</w:t></w:p></w:document>')
+                    upload.set_input_files({"name": "orders.docx", "mimeType": "application/zip",
+                                            "buffer": buf.getvalue()})
+                expect(excerpt).to_have_value("Review orders.")
+                document = page.context.new_page()
+                document.set_content("<p>Order approvals require review.</p>")
+                pdf = document.pdf()
+                document.close()
+                upload.set_input_files({"name": "approvals.pdf", "mimeType": "application/pdf",
+                                        "buffer": pdf})
+                expect(excerpt).to_have_value("Order approvals require review.", timeout=10000)
+                click("Describe a test")
+                expect(q(".bn-generation [name=instructions]")).to_have_value("")
+                click("Requirements")
+                expect(excerpt).to_have_value("Order approvals require review.")
+                widths("requirements")
+                page.set_viewport_size({"width": 1440, "height": 950})
+                q(".bn-tools summary").last.click()
                 q(".bn-generation [name=feature]").fill("Orders approval")
                 q(".bn-generation [name=instructions]").fill("Check totals of 5001 and 5000.")
                 q(".bn-generation [name=count]").select_option("2")
@@ -412,6 +455,52 @@ def verify(args, folder, portal):
                 expect(q(".bn-table tbody tr")).to_have_count(2)
                 expect(q(".bn-table")).to_contain_text("Submit an order for 5001")
                 expect(q(".bn-table")).not_to_contain_text("Submit an order for 5000")
+                page.set_viewport_size({"width": 1440, "height": 950})
+                click("Generate with AI")
+                click("Import cases")
+                page.get_by_label("Module or suite").select_option(label="Dispatch")
+                picker = q(".bn-case-picker input")
+                expect(picker).to_have_count(1)
+                picker.check()
+                page.get_by_label("Module or suite").select_option(label="All cases")
+                page.get_by_label("Search cases").fill("5001")
+                picker.check()
+                page.get_by_label("Search cases").fill("")
+                widths("import")
+                page.set_viewport_size({"width": 1440, "height": 950})
+                q(".bn-tools summary").first.click()
+                click("New instruction")
+                page.get_by_label("Instruction name").fill("Dispatch notes")
+                page.get_by_label("Guidance").fill("Cover fulfillment.")
+                click("Save instruction")
+                expect(page.get_by_label("Dispatch notes", exact=True)).to_be_checked()
+                click("Review import (2)")
+                q(".bn-history summary").first.click()
+                expect(q(".bn-history")).to_contain_text("Cover fulfillment.")
+                expect(q(".bn-review")).to_contain_text("Submit an order for 5001")
+                expect(q(".bn-review")).to_contain_text("Order module")
+                click("Generate drafts")
+                expect(cases).to_have_count(2)
+                expect(q(".bn-scenario")).to_have_count(1)
+                cases.first.locator("summary").click()
+                expect(cases.first).to_contain_text("High priority")
+                expect(cases.first).to_contain_text("Based on")
+                widths("grouped")
+                page.set_viewport_size({"width": 1440, "height": 950})
+                cases.first.locator("input").check()
+                cases.last.locator("input").uncheck()
+                click("Save selected drafts (1)")
+                expect(q(".bn-table tbody tr")).to_have_count(3)
+                click("Generate with AI")
+                q(".bn-tools summary").first.click()
+                expect(page.get_by_label("Dispatch notes", exact=True)).not_to_be_checked()
+                click("Edit Dispatch notes")
+                page.get_by_label("Guidance").fill("Cover shipping.")
+                click("Save instruction")
+                expect(page.get_by_label("Dispatch notes", exact=True)).to_be_checked()
+                click("Delete Dispatch notes")
+                click("Confirm delete")
+                expect(q(".bn-guidance .bn-guide-row")).to_have_count(0)
             print(
                 "PASS",
                 model["provider"],

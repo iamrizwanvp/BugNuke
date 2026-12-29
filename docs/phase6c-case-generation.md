@@ -4,12 +4,23 @@
 
 1. Configure an environment under **Settings**. Describe the application and add your own test roles. The role is a label in the proposed test, never an authorization grant.
 2. In **AI providers and policies**, select a provider. With a saved credential, the model list loads automatically. For a new key, enter it and choose **Load models**. Filter long lists by model ID, choose a model and click **Save provider**. If you specify capabilities, include `text_generation`. Select the saved model as the primary provider for **BUGNUKE** and save the policy. The ARTEMIS policy is independent.
-3. Open **Test repository → Generate with AI**. Enter the feature, select or type a role, and describe the scenarios to cover. Optionally pick an approved requirement from the project catalog.
-4. Choose **Review scope**. Check the brief and uncheck irrelevant rules. Add a focus such as “Check values just below, exactly at and just above the limit.” Select **Generate drafts**.
+3. Open **Test repository → Generate with AI**. Choose a starting point below. The project and environment appear above the choices.
+4. Review the scope, imported cases or exploration results. Check the brief and uncheck irrelevant rules. Add a focus such as “Check values just below, exactly at and just above the limit.” Select **Generate drafts**.
 5. Check each action, proposed outcome and source. **Sources and model usage** shows each batch's model, policy and usage. **Add more scenarios** appends another batch of up to five cases. Specify the missing condition. Earlier choices stay intact. **Edit instructions** returns to the brief. A retained session stays available in history.
 6. Check possible duplicates before including them. **Save selected drafts** adds only the checked cases to the repository. Open a draft to correct steps, add custom columns or resolve a question. A reviewer or maintainer confirms the outcome against its source before approval.
 
-By default the generator uses project context only. Maintainers can opt into [Phase 6D browser exploration](phase6d-browser-exploration.md) for Web UI cases. Both paths require review and explicit saving.
+## Choose a starting point
+
+| Method | What to provide | What happens |
+| --- | --- | --- |
+| **Describe a test** | One user journey, a role and a platform | **Review scope** prepares one case for generation. |
+| **Import cases** | Search by title, ID or category. Filter by module or suite and select up to five current cases. | **Review import** shows the actions, role and platform sent for each case. Generation creates separate drafts with source revision references. If a case changed, refresh and select it again. |
+| **Requirements** | Select an approved catalog requirement, paste acceptance criteria or [attach a document](phase6e-repository.md#use-a-requirements-excerpt). | Choose a batch size and check the excerpt before **Review scope**. |
+| **Explore URL** | Describe what to inspect at an approved application path. A maintainer selects a [paired runner](phase6d-browser-exploration.md). | **Explore and review** opens Chromium on the workstation. Review the pages and add corrections before generation. |
+
+Use **Instructions** to save private, reusable guidance for this project. Enable up to five items for the brief. A retained session keeps its own copy, so changing a saved instruction leaves past sessions intact. **Test options** lets you set a feature, module or category. Leave module and category blank on import to keep the original labels.
+
+In the review, expand a scenario, then expand a case to inspect preconditions, steps and expected results. A priority is an AI suggestion. When a reviewed rule is missing, the draft keeps a question open. Saving a draft leaves automation and approval to separate actions.
 
 ## Context and usage
 

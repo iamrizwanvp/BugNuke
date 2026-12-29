@@ -1247,7 +1247,7 @@ export function Workspace() {
         <Dialog
           key={sheet.type === "new" ? sheet.queue?.length : sheet.type}
           title={
-            sheet.type === "generate" ? "Generate test cases" : sheet.type === "author"
+            sheet.type === "generate" ? "Create tests with AI" : sheet.type === "author"
               ? sheet.existing?.revision ? "Review test case" : "Create test case"
               : sheet.type === "new"
                 ? sheet.total ? "Manual retest · " + (sheet.total - (sheet.queue?.length ?? 0)) + " of " + sheet.total : "New manual run"

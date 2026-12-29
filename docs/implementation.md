@@ -2,6 +2,12 @@
 
 Each phase follows **code → test → verify → commit → push**. Start with its acceptance condition, implement the workflow, run the relevant tests, fix observed failures, and verify the result. A completed commit is pushed to the feature branch and its remote SHA checked. A phase closes only when its acceptance conditions have passed. Record environment limits as pending work.
 
+## Phase 6E.2 · Create tests with AI
+
+Acceptance starts in **Test repository → Generate with AI**. A user can describe one test, select current project cases, supply requirements or explore an approved URL. Each path reaches the same scope and draft review. A user can check the evidence, select drafts and reopen a private session. Imports preserve source revisions. A stale selection must stop before a provider call. Unconfirmed outcomes remain questions.
+
+Apply migration `0017_authoring_instructions`. The [authoring guide](phase6c-case-generation.md#choose-a-starting-point) covers the four choices. The [disposable checks](phase6e-repository.md#verify-on-disposable-data) use headed Chromium, a paired runner, a synthetic orders application and a local model fixture. These checks exercise the workflow, including a missing rule at the exact order limit. They do not measure a production model’s accuracy.
+
 ## Current baseline
 
 The repository is iamrizwanvp/BugNuke. Work continues on feat/vision-dashboard, based on main. Next.js, FastAPI, PostgreSQL, Alembic and the local manual-case workflow exist. The glass dashboard is responsive. The application now has cookie authentication and project roles. Automated engines and live AI remain upcoming.

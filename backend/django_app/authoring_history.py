@@ -1,15 +1,16 @@
 """Private authoring sessions. Persist validated suggestions, never live browser state."""
 
 import json
-from uuid import uuid4
+from uuid import UUID, uuid4
 
 from cryptography.fernet import InvalidToken
 
+from backend.ai_generation import Instruction
 from backend.errors import HTTPException
 from backend.secrets import cipher
 
 from .identity_views import endpoint, project_transaction
-from .models import AuthoringSession
+from .models import AuthoringInstruction, AuthoringSession
 
 
 def encode(value):
@@ -21,6 +22,52 @@ def decode(token):
         return json.loads(cipher().decrypt(bytes(token)))
     except InvalidToken:
         raise HTTPException(409, "This session is unreadable with the current key.") from None
+
+
+class EditInstruction(Instruction):
+    id: UUID | None = None
+    version: int = 0
+
+
+def instructions_for(project, principal):
+    return AuthoringInstruction.objects.filter(project_id=project, user_id=principal["user_id"])
+
+
+@endpoint(["GET"], project=True)
+def instructions(request, response, user, principal, data, project_id):
+    with project_transaction(principal, "author", "reviewer", "maintainer") as project:
+        return [{"id": row.id, "version": row.version, **decode(row.payload)}
+                for row in instructions_for(project, principal)]
+
+
+@endpoint(["PUT"], EditInstruction, project=True)
+def save_instruction(request, response, user, principal, data, project_id):
+    with project_transaction(principal, "author", "reviewer", "maintainer") as project:
+        rows = instructions_for(project, principal)
+        if data.id:
+            row = rows.select_for_update().filter(id=data.id, version=data.version).first()
+            if not row:
+                raise HTTPException(409, "Instructions changed. Reopen the composer.")
+        else:
+            if rows.count() >= 50:
+                raise HTTPException(409, "Remove an unused instruction before adding another.")
+            row = AuthoringInstruction(id=uuid4(), project_id=project, user_id=principal["user_id"], version=0)
+        value = data.model_dump(exclude={"id", "version"})
+        row.payload = encode(value)
+        row.version += 1
+        row.save()
+        return {"id": row.id, "version": row.version, **value}
+
+
+@endpoint(["DELETE"], project=True)
+def delete_instruction(request, response, user, principal, data, project_id, instruction_id):
+    with project_transaction(principal, "author", "reviewer", "maintainer") as project:
+        version = request.query.get("version")
+        row = instructions_for(project, principal).select_for_update().filter(id=instruction_id).first()
+        if not row or str(row.version) != version:
+            raise HTTPException(409, "Instructions changed. Reopen the composer.")
+        row.delete()
+        return {"deleted": True}
 
 
 def owned(project, principal):

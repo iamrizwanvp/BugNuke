@@ -11,6 +11,7 @@ from django.utils import timezone
 from backend import ai_generation as drafting
 from backend.ai_contracts import AgentPolicy, AIRequest, ModelConfig
 from backend.ai_orchestrator import AIOrchestrator, AIUnavailable
+from backend.catalog import Reference
 from backend.errors import HTTPException
 from backend.provider_adapters import HTTPProviderAdapter
 from backend.secrets import cipher
@@ -22,6 +23,7 @@ from .models import (
     AIAgentPolicy,
     AIProviderConfig,
     AIUsageEvent,
+    CaseRevision,
     CatalogRevision,
     MemoryRevision,
     ProjectEnvironment,
@@ -204,11 +206,60 @@ def lock_generation(project_id):
             )
 
 
+def import_labels(project, case):
+    """Keep the repository grouping, without transferring its approvals or links."""
+    def linked(kind, ref):
+        return resolve_revision(project, Reference(**ref), kind) if ref else {}
+
+    module = case.get("business_module")
+    if not module:
+        rule = linked("requirement", case.get("requirement_ref"))
+        workflow = linked("workflow", case.get("workflow_ref") or rule.get("workflow_ref"))
+        ref = case.get("module_ref") or rule.get("module_ref") or workflow.get("module_ref")
+        module = linked("module", ref).get("title")
+    columns = {col["name"].strip().lower(): col["value"].strip()[:160]
+               for col in (case.get("custom_columns") or [])}
+    labels = {
+        "business_module": module or columns.get("module") or columns.get("feature"),
+        "category": case.get("category") or columns.get("category"),
+    }
+    return {key: value for key, value in labels.items() if value}
+
+
+def repository_cases(project, data):
+    """Resolve the exact revisions at both preview and generation. Never copy approvals or fixtures."""
+    refs = data.case_refs or []
+    if not refs:
+        return []
+    rows = CaseRevision.objects.filter(
+        project_id=project, case_id__in=[ref.id for ref in refs]
+    ).order_by("case_id", "-revision").distinct("case_id")
+    current = {row.case_id: row for row in rows}
+    items = []
+    for number, ref in enumerate(refs, 1):
+        row = current.get(ref.id)
+        if not row or row.revision != ref.revision:
+            raise HTTPException(409, "A selected case changed or is unavailable. Refresh and select it again.")
+        case = row.definition
+        items.append({
+            "number": number,
+            **{k: case[k] for k in ("title", "actor", "engine", "given", "when")},
+            **import_labels(project, case),
+            "actions": [step["action"] for step in (case.get("steps") or [])],
+        })
+    if sum(len(str(item)) for item in items) > 20000:
+        raise HTTPException(422, "These cases have many steps. Select a smaller group.")
+    return items
+
+
 @endpoint(["POST"], drafting.DraftRequest, project=True)
 def draft_context(request, response, user, principal, data, project_id):
     """Preview server-owned sources without contacting the model or spending units."""
     with project_transaction(principal, "author", "reviewer", "maintainer") as scoped:
-        return {"rules": reviewed_rules(scoped, data)}
+        context = {"rules": reviewed_rules(scoped, data)}
+        if data.case_refs:
+            context["imports"] = repository_cases(scoped, data)
+        return context
 
 
 def apply_review(review, rules, pages):
@@ -254,6 +305,7 @@ def generate(request, response, user, principal, data, project_id):
                 "Select a primary provider and save a BUGNUKE agent policy in Settings.",
             )
         lock_generation(scoped)
+        imports = repository_cases(scoped, data)
         pages = []
         navigation_units = 0
         if data.exploration_id:
@@ -262,10 +314,10 @@ def generate(request, response, user, principal, data, project_id):
             pages, navigation_units = consume(scoped, principal, data, policy)
         rules, pages = apply_review(data.review, reviewed_rules(scoped, data), pages)
         session = authoring_history.prepare(scoped, principal, data, rules, policy)
-        prompt = drafting.make_prompt(data, target.profile, rules, pages)
+        prompt = drafting.make_prompt(data, target.profile, rules, pages, imports)
         result = complete(scoped, policy, prompt, data.count)
         try:
-            cases = drafting.parse_drafts(result.text, data, rules)
+            cases = drafting.parse_drafts(result.text, data, rules, imports)
         except HTTPException as exc:
             # Commit usage even if the provider returned invalid drafts.
             failure = exc

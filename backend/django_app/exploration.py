@@ -40,6 +40,7 @@ class Start(Input):
     draft: DraftRequest
     runner_id: UUID
     account_id: UUID | None = None
+    start_path: str | None = Field(default=None, max_length=512, pattern=r"^/[A-Za-z0-9_/-]*$")
 
 
 class Poll(Input):
@@ -126,6 +127,10 @@ def exploration_brief(draft):
 
 
 def start(project_id, principal, data):
+    if data.start_path and "//" in data.start_path:
+        raise HTTPException(422, "Choose a single path on the configured application.")
+    if data.draft.creation_method not in (None, "explore"):
+        raise HTTPException(422, "Choose Explore URL to start a browser session.")
     if data.draft.engine != "Web UI" or data.draft.exploration_id or data.draft.review:
         raise HTTPException(422, "Start a new Web UI exploration.")
     payload = data.model_dump(mode="json")
@@ -289,7 +294,9 @@ def claim(project_id, runner_id, request, data):
         except HTTPException as exc:
             fail(row, exc.detail)
             return {}
-        job = {"id": row.id, "base_url": env.base_url, "tools": tools}
+        # The runner still enforces its own exact path allowlist before opening the browser.
+        path = row.data.get("start_path")
+        job = {"id": row.id, "base_url": data.origin + path if path else env.base_url, "tools": tools}
         if account:
             job["login"] = {
                 "url": env.profile["login_url"],

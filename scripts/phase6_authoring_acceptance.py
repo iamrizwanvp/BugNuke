@@ -292,8 +292,11 @@ with sync_playwright() as p:
         print("verified edit, approval, revision, project switch")
         if config.gemini_key_file:
             click("Generate with AI")
+            click("Requirements")
+            field("Requirement excerpt").fill("A dispatch order needs approval above a limit.")
+            q(".bn-tools summary").last.click()
             field("Feature or workflow").fill("Order approvals")
-            field("What should the AI cover?").fill(
+            field("Coverage focus (optional)").fill(
                 "Draft one scenario above the dispatch limit and one at the limit. Ask for any missing rule."
             )
             q(".bn-generation select[name=count]").select_option("2")
@@ -331,8 +334,7 @@ with sync_playwright() as p:
             expect(q(".ai-policy-list")).to_contain_text("Budget 1 units")
             click("Test repository")
             click("Generate with AI")
-            field("Feature or workflow").fill("Order approvals")
-            field("What should the AI cover?").fill("Verify dispatch approval.")
+            field("What should the test verify?").fill("Verify dispatch approval.")
             click("Review scope")
             click("Generate drafts")
             expect(q(".bn-generation [role=alert]")).to_contain_text("budget")
@@ -345,8 +347,11 @@ with sync_playwright() as p:
             click("Test repository")
             page.get_by_role("button", name="Generate with AI").hover()
             click("Generate with AI")
+            click("Requirements")
+            field("Requirement excerpt").fill("A dispatch order needs approval above a limit.")
+            q(".bn-tools summary").last.click()
             field("Feature or workflow").fill("Order approvals")
-            field("What should the AI cover?").fill(
+            field("Coverage focus (optional)").fill(
                 "Draft one scenario above the dispatch limit and one at the limit. Ask for any missing rule."
             )
             q(".bn-generation select[name=count]").select_option("2")
@@ -385,10 +390,12 @@ with sync_playwright() as p:
                 q(".catalog-editor").wait_for(state="hidden")
             click("Test repository")
             click("Generate with AI")
+            click("Requirements")
+            q(".bn-tools summary").last.click()
             field("Feature or workflow").fill("Dispatch")
             q(".bn-generation select[name=count]").select_option("1")
             q(".bn-generation select[name=requirement]").select_option(index=1)
-            field("What should the AI cover?").fill(
+            field("Coverage focus (optional)").fill(
                 "Test a Dispatch lead submitting an order for 5001. Use the approved rule to check the resulting status."
             )
             click("Review scope")
