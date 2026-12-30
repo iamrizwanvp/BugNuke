@@ -155,6 +155,8 @@ export function GenerateCases({project, name, target, environment, engine, catal
   const setDocumentText = (text:string) => setDocuments(prev => ({...prev,[method]:text}));
   const selectedCases = existing.filter(c => chosen.includes(c.id) && c.revision);
   const [runners, setRunners] = useState<Runner[]>([]);
+  const [signIn,setSignIn] = useState(false);
+  const [guestRole,setGuestRole] = useState("Guest");
   const [account, setAccount] = useState("");
   const [role, setRole] = useState(roles[0] ?? "Test user");
   const [progress, setProgress] = useState("");
@@ -163,6 +165,9 @@ export function GenerateCases({project, name, target, environment, engine, catal
   const accounts = target?.profile?.accounts ?? [];
   const [summaryEdited,setSummaryEdited] = useState(false);
   const remembered = useRef("");
+  const guest = explore && !signIn;
+  const testRole = guest ? guestRole.trim() || "Guest" : role.trim();
+  const logins = accounts.filter(a=>a.credential_configured);
   function selectAccount(id:string) {
     const selected = accounts.find(a=>a.id===id);
     setExtra([]); setAccount(id);
@@ -199,14 +204,18 @@ export function GenerateCases({project, name, target, environment, engine, catal
     }).catch(() => { if (current) setHistoryError("Session history is unavailable."); });
     return () => { current = false; };
   }, [historyPath, environment, scope]);
+  async function onlineRunners() {
+    const list = await request<Runner[]>(path + "/runners");
+    return list.filter(r => !r.revoked_at && r.capabilities.includes("playwright_mcp")
+      && r.last_seen && Date.parse(r.last_seen) > Date.now() - 45000);
+  }
   useEffect(() => {
     if (!explore || !canExplore || busy || scope || showHistory) return;
     let stopped = false;
     async function refresh() {
       try {
-        const list = await request<Runner[]>(path + "/runners");
-        if (!stopped) setRunners(list.filter(r => !r.revoked_at && r.capabilities.includes("playwright_mcp")
-          && r.last_seen && Date.parse(r.last_seen) > Date.now() - 45000));
+        const online = await onlineRunners();
+        if (!stopped) setRunners(online);
       } catch {
         if (!stopped) setError("Could not load runners. Check your connection.");
       }
@@ -262,14 +271,14 @@ export function GenerateCases({project, name, target, environment, engine, catal
       setSaved(prior.filter(c => inLibrary.has(c.id)).map(c => c.id));
       setSelected(prior.filter((c,i) => !inLibrary.has(c.id) && !matches(c,prior.slice(0,i))).map(c => c.id));
       setResumeFrom(session); setRetained({id, version:session.version});
-      setRole(brief.role); setModule(brief.engine); setSources(sources); setKeep(true);
+      setGuestRole(brief.role); setRole(brief.role); setModule(brief.engine); setSources(sources); setKeep(true);
       const restoredMethod = brief.creation_method ?? (brief.count === 1 && !brief.requirement_text ? "objective" : "requirements");
       setMethod(restoredMethod); setShowHistory(false);
       setDocuments({[restoredMethod]:brief.requirement_text ?? ""}); setFileError(""); setFileNames({});
       setRequirementsByMethod({[restoredMethod]:refValue(brief.requirement)});
       setPrompts({[restoredMethod]:brief.instructions}); setFeatures({[restoredMethod]:brief.feature});
       setGuidance(brief.guidance ?? []); setChosen(brief.case_refs?.map(r => r.id) ?? []);
-      setFocus(batches[0]?.focus ?? ""); setExtra([]); setAccount(""); setUrl(target?.base_url ?? "");
+      setFocus(batches[0]?.focus ?? ""); setSignIn(false); setExtra([]); setAccount(""); setUrl(target?.base_url ?? "");
       setScope({draft:{...brief,keep_session:true}, rules:[], pages:[]});
       setBatches(restored); setConfirmDelete(""); setError("");
     } catch (e) {
@@ -293,6 +302,7 @@ export function GenerateCases({project, name, target, environment, engine, catal
         : "Cover the main workflow, boundaries and exceptions in the requirement.");
       const feature = features[method]?.trim() || (importing ? imported.map(c => c.title).join(", ")
         : prompt.trim() || linked?.title || documentText.trim()).replace(/\s+/g," ").slice(0,160).trim();
+      let runner = values.get("runner");
       let startPath: string | undefined;
       if (explore) {
         let start: URL;
@@ -301,6 +311,13 @@ export function GenerateCases({project, name, target, environment, engine, catal
             start.search || start.hash || !/^\/[a-zA-Z0-9_/-]*$/.test(start.pathname) || start.pathname.includes("//"))
           throw new Error("Use the configured application origin and a runner-approved path without a query or fragment.");
         startPath = start.pathname;
+        if (signIn && !account) throw new Error("Select or add a test account, or choose Without sign-in.");
+        const online = await onlineRunners();
+        if (controller.signal.aborted) return;
+        setRunners(online);
+        if (!online.length) throw new Error("No Playwright runner is online. Start the explorer on your paired computer, then try again. Your brief is still here.");
+        if (!runner && online.length === 1) runner = online[0].id;
+        if (!online.some(r=>r.id===runner)) throw new Error("Choose an online runner and try again.");
       }
       const draft: Scope["draft"] = {
         creation_method:method, guidance:guidance.length ? guidance : undefined,
@@ -310,7 +327,7 @@ export function GenerateCases({project, name, target, environment, engine, catal
         category: String(values.get("category") || "").trim() || undefined,
         keep_session: keep, requirement_text: withDocument ? documentText.trim() : "",
         feature, engine: explore ? "Web UI" : imported[0]?.engine ?? module,
-        instructions, role: importing ? imported[0]?.actor || "Test user" : role.trim(),
+        instructions, role: importing ? imported[0]?.actor || "Test user" : testRole,
         additional_roles: explore && account && extra.length ? extra.map(id=>accounts.find(a=>a.id===id)!.role) : undefined,
         count: importing ? imported.length : 0, requirement: parseRef(requirement),
       };
@@ -322,7 +339,7 @@ export function GenerateCases({project, name, target, environment, engine, catal
         setFrame(undefined); setPaths([]);
         setProgress("Waiting for the paired runner…");
         const started = await request<{id:string}>(path + "/ai/explorations", {
-          live_preview:true, runner_id: values.get("runner"), account_id: account || null, additional_accounts: account ? extra : [], start_path:startPath, draft,
+          live_preview:true, runner_id: runner, account_id: guest ? null : account, additional_accounts: guest ? [] : extra, start_path:startPath, draft,
         }, "POST");
         draft.exploration_id = started.id;
         sessionPath.current = path + "/ai/explorations/" + started.id;
@@ -514,7 +531,7 @@ export function GenerateCases({project, name, target, environment, engine, catal
       <div className="bn-studio-main" hidden={!!progress || showHistory}>
       {adding && <ExplorationAccount path={path} target={target} cancel={()=>setAdding(false)}
         saved={(result,id,role)=>{
-          onTargetSaved(result); remembered.current=id; setExtra([]); setAccount(id); setRole(role); setAdding(false);
+          onTargetSaved(result); setSignIn(true); remembered.current=id; setExtra([]); setAccount(id); setRole(role); setAdding(false);
           setMessage("Test account saved and selected.");
         }}/>}
       <form key={resumeFrom?.id ?? "new"} hidden={adding || !!scope || !!progress || showHistory} onSubmit={prepare}>
@@ -525,7 +542,7 @@ export function GenerateCases({project, name, target, environment, engine, catal
               onClick={() => {
                 if (method === id) return;
                 setMethod(id); setError(""); setMessage(""); setFileError(""); setFocus("");
-                setExtra([]); setAccount(""); setRunners([]);
+                setSignIn(false); setExtra([]); setAccount(""); setRunners([]);
               }}>
               <Icon size={21} aria-hidden/><span>{label}<small>{hint}</small></span>
               {method === id && <CheckCircle2 size={16} aria-hidden/>}
@@ -534,34 +551,39 @@ export function GenerateCases({project, name, target, environment, engine, catal
           {explore && !canExplore ? <p className="bn-warning">Only project maintainers can start a browser session. Ask a maintainer to explore this workflow.</p> : <>
             {importing && <RepositoryPicker cases={existing} catalog={catalog} ids={chosen} select={setChosen}/>}
             {objectiveWeb && <label className="bn-check"><input type="checkbox" checked={browser}
-              onChange={e=>{setBrowser(e.target.checked); setExtra([]); setAccount("");}}/>Explore with Playwright before drafting</label>}
+              onChange={e=>{setBrowser(e.target.checked); setSignIn(false); setExtra([]); setAccount("");}}/>Explore with Playwright before drafting</label>}
             {explore && <>
               <label>Application URL<input type="url" required value={url} maxLength={512} onChange={e => setUrl(e.target.value)}/></label>
               <div className="bn-explore">
-                <p>Chromium opens on the paired computer. AI follows approved links for your workflow. Describe the steps and where to stop.</p>
+                <div className="bn-access" role="group" aria-label="Application access">
+                  <button type="button" aria-pressed={guest} onClick={()=>{
+                    setSignIn(false); selectAccount(""); setError("");
+                  }}>Without sign-in</button>
+                  <button type="button" aria-pressed={signIn} onClick={()=>{
+                    if (signIn) return;
+                    setSignIn(true); setError("");
+                    selectAccount(logins.find(a=>a.id===remembered.current)?.id ?? "");
+                  }}>With sign-in</button>
+                </div>
+                <p>{guest ? "Explore public pages without sending a test account." : "Choose a saved account or add one for this project."}</p>
                 <div className="bn-grid">
                   {runners.length ? <>
                   <label>Paired runner<select name="runner" required defaultValue={runners.length === 1 ? runners[0].id : ""}>
                     <option value="" disabled>Choose a runner</option>
                     {runners.map(r => <option value={r.id} key={r.id}>{r.name}</option>)}
                   </select></label>
-                  </> : <p role="status">Waiting for a runner. Start <code>python -m runner.explore</code> on your paired computer.</p>}
-                  <label>Sign in as<select value={account} onChange={e=>selectAccount(e.target.value)}>
-                    <option value="">No sign-in</option>
-                    {accounts.filter(a => a.credential_configured).map(a => <option key={a.id} value={a.id}>
+                  </> : <p role="status">Waiting for an online Playwright runner.</p>}
+                  {signIn && !!logins.length && <label>Sign in as<select required value={account} onChange={e=>selectAccount(e.target.value)}>
+                    <option value="" disabled>Choose a test account</option>
+                    {logins.map(a => <option key={a.id} value={a.id}>
                       {a.role}{accounts.some(other => other.id !== a.id && other.role === a.role) ? " · " + a.email : ""}
                     </option>)}
-                  </select></label>
+                  </select></label>}
                 </div>
-                <div className="bn-account-tools">
-                  <label className="bn-check"><input type="checkbox" checked={!!account} disabled={!accounts.length}
-                    onChange={e=>{
-                      const saved = accounts.find(a=>a.id===remembered.current) ?? accounts.find(a=>a.credential_configured);
-                      selectAccount(e.target.checked && saved ? saved.id : "");
-                    }}/>Use saved login</label>
+                {signIn && <div className="bn-account-tools">
                   <button type="button" className="secondary" disabled={editing} onClick={()=>{setAdding(true); setMessage(""); setError("");}}>
                     <Plus size={16} aria-hidden/>Add test account</button>
-                </div>
+                </div>}
                 <p>Use test data only. The preview hides form fields and images.</p>
                 {account && accounts.some(a=>a.id!==account && a.credential_configured) && <div className="bn-guidance">
                   <strong>Continue with other roles</strong>
@@ -613,11 +635,11 @@ export function GenerateCases({project, name, target, environment, engine, catal
             </label>
             {!importing && <div className="bn-grid">
               <label>Test role
-                <input name="role" required maxLength={160} list="draft-roles" value={role} readOnly={!!account} onChange={e => setRole(e.target.value)} placeholder="Choose or enter a role"/>
+                <input name="role" required={!guest} maxLength={160} list="draft-roles" value={guest ? guestRole : role} readOnly={!!account} onChange={e => guest ? setGuestRole(e.target.value) : setRole(e.target.value)} placeholder={guest ? "Guest" : "Choose or enter a role"}/>
                 <datalist id="draft-roles">{roles.map(role => <option key={role} value={role}/>)}</datalist>
               </label>
               {method === "objective" ? <label>Platform
-                <select name="engine" value={module} onChange={e => {setModule(e.target.value); setExtra([]); setAccount("");}}>{engines.map(e => <option key={e}>{e}</option>)}</select>
+                <select name="engine" value={module} onChange={e => {setModule(e.target.value); setSignIn(false); setExtra([]); setAccount("");}}>{engines.map(e => <option key={e}>{e}</option>)}</select>
               </label> : null}
             </div>}
             <div className="bn-tools">
@@ -648,9 +670,10 @@ export function GenerateCases({project, name, target, environment, engine, catal
                 <label className="bn-check"><input type="checkbox" checked={keep} onChange={e => setKeep(e.target.checked)}/>Save in my private history</label>
                 <p>Keep passwords and keys out of the brief.</p>
               </div>
-              <button type="submit" disabled={editing || (explore && !runners.length) || (importing && !selectedCases.length) ||
+              {explore && !runners.length && <p className="bn-runner-help">Both options need an online Playwright runner. Start <code>python -m runner.explore</code> with your paired settings, then click Generate to check again.</p>}
+              <button type="submit" disabled={editing || (importing && !selectedCases.length) ||
                 (withDocument && (documentText.length > 12000 || !!fileError)) ||
-                (!importing && !role.trim()) || (requirementsMode && !documentText.trim() && !requirement) ||
+                (!importing && !testRole) || (requirementsMode && !documentText.trim() && !requirement) ||
                 (!requirementsMode && !importing && !prompt.trim())}
                 className="primary">{busy ? "Preparing…" : explore ? "Generate exploration summary" : importing ? "Review import (" + selectedCases.length + ")" : "Review scope"}<ArrowRight size={16}/></button>
             </div>

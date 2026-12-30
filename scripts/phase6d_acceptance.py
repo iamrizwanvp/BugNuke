@@ -39,6 +39,9 @@ class Portal(BaseHTTPRequestHandler):
                 '<form method="post"><input type=text name=username><input type=password name=password>'
                 "<button type=submit>Sign in</button></form>"
             )
+        elif self.path == "/public":
+            assert not self.headers.get("Cookie")
+            self.html("<h1>Public catalog</h1>")
         elif self.headers.get("Cookie") not in ("access=fixture", "access=buyer"):
             self.send_error(403)
         elif self.path == "/":
@@ -268,7 +271,7 @@ def verify(args, folder, portal):
                 "/",
                 "--path",
                 "/orders",
-                "--path", "/invoice", "--path", "/report",
+                "--path", "/public", "--path", "/invoice", "--path", "/report",
                 "--login-path",
                 "/login",
                 "--once",
@@ -288,6 +291,41 @@ def verify(args, folder, portal):
             explore.focus()
             explore.press("Space")
             expect(explore).to_have_attribute("aria-pressed", "true")
+            if not args.gemini_key_file:
+                public = page.get_by_role("button", name="Without sign-in", exact=True)
+                expect(public).to_have_attribute("aria-pressed", "true")
+                page.get_by_label("Application URL").fill(origin + "/public")
+                q(".bn-generation [name=instructions]").fill("Inspect the public catalog.")
+                page.route("**/runners", lambda route: route.fulfill(json=[]))
+                click("Generate exploration summary")
+                expect(q(".bn-generation [role=alert]")).to_contain_text("No Playwright runner")
+                page.unroute("**/runners")
+                click("With sign-in")
+                page.get_by_label("Sign in as").select_option(index=1)
+                public.focus()
+                public.press("Space")
+                expect(page.get_by_label("Sign in as")).to_have_count(0)
+                expect(q(".bn-generation [name=role]")).to_have_value("Guest")
+                expect(page.get_by_label("Paired runner")).to_be_visible(timeout=30000)
+                for width in (1440, 768, 390, 320):
+                    page.set_viewport_size({"width": width, "height": 850})
+                    public.scroll_into_view_if_needed()
+                    assert public.evaluate("e=>getComputedStyle(e).height") == "44px"
+                    assert q(".bn-access").evaluate("e=>e.scrollWidth<=e.clientWidth+1")
+                    if args.output:
+                        page.screenshot(path=str(args.output / f"guest-{width}.png"))
+                page.set_viewport_size({"width": 1440, "height": 950})
+                with page.expect_request("**/ai/explorations") as sent:
+                    click("Generate exploration summary")
+                assert sent.value.post_data_json["account_id"] is None
+                assert sent.value.post_data_json["additional_accounts"] == []
+                expect(q(".bn-review")).to_contain_text("Public catalog", timeout=30000)
+                assert worker.wait(timeout=15) == 0 and portal.seen == ["/public"]
+                portal.seen.clear()
+                click("Edit brief")
+                page.get_by_label("Application URL").fill(origin)
+                worker = subprocess.Popen(worker.args)
+            click("With sign-in")
             q(".bn-tools summary").last.click()
             q(".bn-generation [name=feature]").fill("Orders approval")
             q(".bn-generation [name=instructions]").fill(
@@ -541,20 +579,22 @@ def verify(args, folder, portal):
                 expect(page.get_by_label("rules.md", exact=True)).to_be_enabled()
                 widths("rules")
                 page.set_viewport_size({"width": 1440, "height": 950})
+                click("With sign-in")
                 click("Add test account")
                 q(".bn-compose:visible [name=role]").fill("Purchaser")
                 page.get_by_label("Username or email").fill("qa.buyer")
                 page.get_by_label("Password", exact=True).fill(portal.password)
                 click("Save and select")
-                expect(page.get_by_label("Use saved login")).to_be_checked()
+                expect(page.get_by_role("button", name="With sign-in", exact=True)).to_have_attribute("aria-pressed", "true")
                 page.reload()
                 click("Test repository")
                 page.locator("select[aria-label=Environment]").select_option(label="QA")
                 click("Generate with AI")
                 expect(page.get_by_label("Explore with Playwright")).to_be_checked()
+                click("With sign-in")
                 page.get_by_label("Sign in as").select_option(index=2)
-                page.get_by_label("Use saved login").uncheck()
-                page.get_by_label("Use saved login").check()
+                click("Without sign-in")
+                click("With sign-in")
                 expect(q(".bn-generation [name=role]")).to_have_value("Purchaser")
                 expect(page.get_by_label("rules.md", exact=True)).to_be_checked()
                 page.get_by_role("checkbox", name="Dispatch lead").check()
