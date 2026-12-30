@@ -522,13 +522,18 @@ export function GenerateCases({project, name, target, environment, engine, catal
           {resumeFrom && preview && <p>Resumed from history. Browser pages and login sessions expire separately.</p>}
         </>}
       </aside>}
-      {progress && <section className="bn-screen">
+      {progress && <section className="bn-screen" aria-label="Browser session preview">
         <h3><MonitorPlay size={18} aria-hidden/>Live session</h3>
         {frame ? <img src={"data:image/jpeg;base64,"+frame} alt="Filtered Playwright browser view"/> :
           <p>Waiting for the first application page. Sign-in stays private.</p>}
-        <p>Live preview hides form fields and images. Only filtered labels go to AI.</p>
+        <p>Updates from your paired browser appear here. Form fields and images are hidden. Only filtered labels go to AI.</p>
       </section>}
       <div className="bn-studio-main" hidden={!!progress || showHistory}>
+      {!progress && frame && <section className="bn-screen" aria-label="Browser session preview">
+        <h3><MonitorPlay size={18} aria-hidden/>Last browser view</h3>
+        <img src={"data:image/jpeg;base64,"+frame} alt="Final filtered browser view"/>
+        <p>Exploration has stopped. This is the last captured view. Form fields and images are hidden.</p>
+      </section>}
       {adding && <ExplorationAccount path={path} target={target} cancel={()=>setAdding(false)}
         saved={(result,id,role)=>{
           onTargetSaved(result); setSignIn(true); remembered.current=id; setExtra([]); setAccount(id); setRole(role); setAdding(false);
@@ -696,8 +701,7 @@ export function GenerateCases({project, name, target, environment, engine, catal
             {summaryEdited && <button type="button" className="secondary" onClick={()=>{
               setFocus(overview(scope.pages,pageIds,scope.draft.role)); setSummaryEdited(false);
             }}>Reset to selected pages</button>}
-            {frame && <details className="bn-screen"><summary>Last browser view</summary>
-              <img src={"data:image/jpeg;base64,"+frame} alt="Final filtered browser view"/></details>}
+            {!frame && <p role="status">No browser image was received. The page observations below are still available.</p>}
             <h4><MonitorPlay size={17} aria-hidden/> Pages explored · {scope.pages.length} {scope.pages.length === 1 ? "page" : "pages"}</h4>
             <p>Include only relevant pages in the draft request. Labels describe navigation only.
               {scope.expires && <> Generate by {new Date(scope.expires).toLocaleTimeString()} or explore again.</>}</p>
@@ -719,7 +723,7 @@ export function GenerateCases({project, name, target, environment, engine, catal
             <span>{r.rule}<small>{r.source}</small></span>
           </label>)}
           {!sources.length && <p className="bn-warning"><CircleHelp size={17} aria-hidden/>
-            {scope.rules.length ? "No rules selected." : "No matching rule found."} Drafts will keep an open question and leave outcomes blank. You can link an approved requirement in the brief.</p>}
+            {scope.rules.length ? "Select a reviewed rule to ground expected results." : "No confirmed business rule matches this brief yet."} You can still generate draft scenarios. Expected results will stay blank where a business rule is needed, and the drafts will ask for clarification. Link an approved requirement in the brief or confirm a relevant rule in Project memory.</p>}
           {!scope.pages.length && <label>Additional focus (optional)
             <textarea rows={2} maxLength={600} value={focus} onChange={e=>setFocus(e.target.value)}
               placeholder="Check the exact limit. Ask whether tax counts toward it."/>
