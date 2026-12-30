@@ -92,7 +92,7 @@ with sync_playwright() as p:
         )
         for i, name in enumerate(["Dispatch lead", "Shift supervisor"]):
             click("Add account")
-            q(".bn-account input[type=email]").nth(i).fill(
+            q(".bn-account input[name^=email-]").nth(i).fill(
                 "role" + str(i) + "@example.com"
             )
             q(".bn-account input[name^=role]").nth(i).fill(name)
@@ -334,6 +334,7 @@ with sync_playwright() as p:
             expect(q(".ai-policy-list")).to_contain_text("Budget 1 units")
             click("Test repository")
             click("Generate with AI")
+            page.get_by_label("Explore with Playwright").uncheck()
             field("What should the test verify?").fill("Verify dispatch approval.")
             click("Review scope")
             click("Generate drafts")

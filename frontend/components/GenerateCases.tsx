@@ -9,11 +9,12 @@ import { request } from "../lib/api";
 import type { CaseSpec } from "../lib/business-cases";
 import { refValue, parseRef, type CatalogItem } from "../lib/catalog";
 import { engines, type Engine, type Environment } from "../lib/workspace";
+import { ExplorationAccount } from "./ExplorationAccount";
 import type { Target } from "./EnvironmentSettings";
 
 type Runner = {id:string; name:string; capabilities:string[]; revoked_at:string|null; last_seen:string|null};
 type Page = {controls:string[]; links:string[]; followed?:string};
-type Exploration = {state:string; pages:Page[]; error?:string; expires_at:string};
+type Exploration = {frame?:string; paths?:string[]; state:string; pages:Page[]; error?:string; expires_at:string};
 type Rule = {source:string; rule:string};
 const methods = [
   {id:"objective", label:"Describe a test", hint:"One user journey", icon:PenLine},
@@ -75,6 +76,7 @@ type Preview = {
 };
 
 type Props = {
+  onTargetSaved: (saved:Target)=>void;
   canExplore: boolean;
   project: string;
   name: string;
@@ -89,7 +91,7 @@ type Props = {
   setSaving: (value: boolean) => void;
 };
 
-export function GenerateCases({project, name, target, environment, engine, catalog, existing, settings, onSaved, finish, setSaving, canExplore}: Props) {
+export function GenerateCases({project, name, target, environment, engine, catalog, existing, settings, onSaved, finish, setSaving, canExplore, onTargetSaved}: Props) {
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
   const [scope, setScope] = useState<Scope>();
@@ -133,7 +135,12 @@ export function GenerateCases({project, name, target, environment, engine, catal
   const [fileNames,setFileNames] = useState<Partial<Record<Method,string>>>({});
   const fileName = fileNames[method];
   const setFileName = (name:string) => setFileNames(prev => ({...prev,[method]:name}));
-  const explore = method === "explore";
+  const [browser,setBrowser] = useState(true);
+  const [adding,setAdding] = useState(false);
+  const [frame,setFrame] = useState<string>();
+  const [paths,setPaths] = useState<string[]>([]);
+  const objectiveWeb = method === "objective" && module === "Web UI" && canExplore;
+  const explore = method === "explore" || (objectiveWeb && browser);
   const importing = method === "import";
   const requirementsMode = method === "requirements";
   const [requirementsByMethod,setRequirementsByMethod] = useState<Partial<Record<Method,string>>>({});
@@ -142,7 +149,7 @@ export function GenerateCases({project, name, target, environment, engine, catal
   const prompt = prompts[method] ?? "";
   const [features,setFeatures] = useState<Partial<Record<Method,string>>>({});
   const [count,setCount] = useState(3);
-  const withDocument = requirementsMode || explore;
+  const withDocument = requirementsMode || method === "explore";
   const [documents,setDocuments] = useState<Partial<Record<Method,string>>>({});
   const documentText = documents[method] ?? "";
   const setDocumentText = (text:string) => setDocuments(prev => ({...prev,[method]:text}));
@@ -154,10 +161,31 @@ export function GenerateCases({project, name, target, environment, engine, catal
   const [livePages, setLivePages] = useState<Page[]>([]);
   const active = useRef<AbortController | null>(null);
   const accounts = target?.profile?.accounts ?? [];
-  function cancelSession() {
+  const [summaryEdited,setSummaryEdited] = useState(false);
+  const remembered = useRef("");
+  function selectAccount(id:string) {
+    const selected = accounts.find(a=>a.id===id);
+    setAccount(id);
+    if (selected) {
+      remembered.current = id;
+      setRole(selected.role);
+    }
+  }
+  function overview(pages:Page[], ids:number[], actor:string) {
+    return actor+" · "+pages.flatMap((page,i)=>ids.includes(i)
+      ? [page.controls[0] || "Page "+(i+1)] : []).join(" → ");
+  }
+  async function cancelSession() {
     const session = sessionPath.current;
     sessionPath.current = "";
-    if (session) void request(session + "/cancel", {}, "POST").catch(() => undefined);
+    if (!session) return true;
+    try {
+      await request(session + "/cancel", {}, "POST");
+      return true;
+    } catch {
+      setError("Could not confirm cancellation. Close the browser on the runner and check your connection.");
+      return false;
+    }
   }
   useEffect(() => () => { active.current?.abort(); cancelSession(); }, []);
   useEffect(() => {
@@ -251,7 +279,7 @@ export function GenerateCases({project, name, target, environment, engine, catal
 
   async function prepare(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
-    if (!target || busy || editing) return;
+    if (!target || busy || editing || adding) return;
     const values = new FormData(event.currentTarget);
     setError(""); setMessage("");
     setBusy(true);
@@ -290,22 +318,27 @@ export function GenerateCases({project, name, target, environment, engine, catal
       let pages: Page[] = [];
       let expires: string | undefined;
       if (explore) {
+        setFrame(undefined); setPaths([]);
         setProgress("Waiting for the paired runner…");
         const started = await request<{id:string}>(path + "/ai/explorations", {
-          runner_id: values.get("runner"), account_id: account || null, start_path:startPath, draft,
+          live_preview:true, runner_id: values.get("runner"), account_id: account || null, start_path:startPath, draft,
         }, "POST");
         draft.exploration_id = started.id;
         sessionPath.current = path + "/ai/explorations/" + started.id;
         while (!controller.signal.aborted) {
-          await new Promise(resolve => setTimeout(resolve, 1200));
+          await new Promise(resolve => setTimeout(resolve, 450));
           if (controller.signal.aborted) return;
           const status = await request<Exploration>(sessionPath.current);
           if (controller.signal.aborted) return;
           setLivePages(status.pages);
+          setFrame(status.frame);
+          setPaths(status.paths ?? []);
           if (status.state === "failed") throw new Error(status.error || "Exploration stopped.");
           if (status.state === "complete") {
             pages = status.pages;
             expires = status.expires_at;
+            setSummaryEdited(false);
+            setFocus(overview(pages,pages.map((_,i)=>i),draft.role));
             break;
           }
           if (status.state === "running") setProgress("Exploring in Chromium · " + status.pages.length + " of up to 3 pages inspected");
@@ -320,8 +353,11 @@ export function GenerateCases({project, name, target, environment, engine, catal
     } catch (e) {
       if (!controller.signal.aborted) setError(e instanceof Error ? e.message : "Could not review the scope.");
     } finally {
-      if (!ready) cancelSession();
-      if (controller.signal.aborted) setMessage("Exploration stopped. Your brief is ready to edit.");
+      if (!ready) {
+        setFrame(undefined);
+        if (await cancelSession() && controller.signal.aborted)
+          setMessage("Exploration stopped. Your brief is ready to edit.");
+      }
       setLivePages([]);
       setProgress("");
       active.current = null;
@@ -330,7 +366,9 @@ export function GenerateCases({project, name, target, environment, engine, catal
   }
 
   function edit() {
-    cancelSession();
+    if (scope?.pages.length) setFocus("");
+    void cancelSession();
+    setFrame(undefined); setPaths([]);
     setRetained(undefined);
     setScope(undefined);
     setBatches([]);
@@ -361,7 +399,7 @@ export function GenerateCases({project, name, target, environment, engine, catal
           previous_titles: cases.slice(-20).map(c => c.title),
         },
       }, "POST");
-      sessionPath.current = "";
+      sessionPath.current = ""; setFrame(undefined);
       if (controller.signal.aborted) return;
       setRetained(result.session);
       const added = result.cases.filter((item,index,all) =>
@@ -409,7 +447,7 @@ export function GenerateCases({project, name, target, environment, engine, catal
   return <div className="bn-generation bn-form" aria-busy={busy}>
     <div className="bn-scope">
       <Sparkles size={18} aria-hidden/><strong>{name}</strong> · {environment}
-      {!scope && !progress && target && <button type="button" className="secondary" disabled={busy || editing}
+      {!scope && !progress && !adding && target && <button type="button" className="secondary" disabled={busy || editing}
         aria-expanded={showHistory} onClick={() => {setShowHistory(!showHistory); setConfirmDelete(""); setError("");}}>
         <History size={16} aria-hidden/>{showHistory ? "Back to brief" : "History (" + history.length + ")"}
       </button>}
@@ -418,13 +456,14 @@ export function GenerateCases({project, name, target, environment, engine, catal
       <p>Set up an application for {environment} before generating cases.</p>
       <button className="secondary" onClick={settings}>Open settings</button>
     </div> : <>
-      <div className="bn-studio" data-split={!!scope}>
+      <div className="bn-studio" data-split={!!scope} data-live={!!progress}>
       {(scope || showHistory || progress) && <aside className="bn-history">
         {progress ? <>
-          <h3 ref={heading} tabIndex={-1}><MonitorPlay size={18} aria-hidden/>Runner activity</h3>
+          <h3 ref={heading} tabIndex={-1}><MonitorPlay size={18} aria-hidden/>Exploring</h3>
+          <p>{role} · {url}</p>
           <p role="status">{progress}</p>
           {livePages.map((page,i) => <div key={i} className="bn-live-step">
-            <strong>Page {i + 1}</strong>
+            <strong>Page {i + 1} · {paths[i]}</strong>
             <p>{page.controls.join(" · ") || "No control labels found"}</p>
             {page.followed && <p>Followed {page.followed}</p>}
           </div>)}
@@ -465,8 +504,19 @@ export function GenerateCases({project, name, target, environment, engine, catal
           {resumeFrom && preview && <p>Resumed from history. Browser pages and login sessions expire separately.</p>}
         </>}
       </aside>}
+      {progress && <section className="bn-screen">
+        <h3><MonitorPlay size={18} aria-hidden/>Live session</h3>
+        {frame ? <img src={"data:image/jpeg;base64,"+frame} alt="Filtered Playwright browser view"/> :
+          <p>Waiting for the first application page. Sign-in stays private.</p>}
+        <p>Live preview hides form fields and images. Only filtered labels go to AI.</p>
+      </section>}
       <div className="bn-studio-main" hidden={!!progress || showHistory}>
-      <form key={resumeFrom?.id ?? "new"} hidden={!!scope || !!progress || showHistory} onSubmit={prepare}>
+      {adding && <ExplorationAccount path={path} target={target} cancel={()=>setAdding(false)}
+        saved={(result,id,role)=>{
+          onTargetSaved(result); remembered.current=id; setAccount(id); setRole(role); setAdding(false);
+          setMessage("Test account saved and selected.");
+        }}/>}
+      <form key={resumeFrom?.id ?? "new"} hidden={adding || !!scope || !!progress || showHistory} onSubmit={prepare}>
         <fieldset disabled={busy} className="bn-compose">
           <div className="bn-methods" role="group" aria-label="Choose how to start">
             {methods.map(({id,label,hint,icon:Icon}) => <button key={id} type="button"
@@ -482,26 +532,36 @@ export function GenerateCases({project, name, target, environment, engine, catal
           </div>
           {explore && !canExplore ? <p className="bn-warning">Only project maintainers can start a browser session. Ask a maintainer to explore this workflow.</p> : <>
             {importing && <RepositoryPicker cases={existing} catalog={catalog} ids={chosen} select={setChosen}/>}
+            {objectiveWeb && <label className="bn-check"><input type="checkbox" checked={browser}
+              onChange={e=>{setBrowser(e.target.checked); setAccount("");}}/>Explore with Playwright before drafting</label>}
             {explore && <>
               <label>Application URL<input type="url" required value={url} maxLength={512} onChange={e => setUrl(e.target.value)}/></label>
               <div className="bn-explore">
-                <p>Use an approved path on {target.base_url}. Chromium opens on the paired computer. AI can follow up to two approved links. Use synthetic data.</p>
-                {runners.length ? <div className="bn-grid">
+                <p>Chromium opens on the paired computer. AI uses your brief and reviewed rules to follow up to two approved links.</p>
+                <div className="bn-grid">
+                  {runners.length ? <>
                   <label>Paired runner<select name="runner" required defaultValue={runners.length === 1 ? runners[0].id : ""}>
                     <option value="" disabled>Choose a runner</option>
                     {runners.map(r => <option value={r.id} key={r.id}>{r.name}</option>)}
                   </select></label>
-                  <label>Sign in as<select value={account} onChange={e => {
-                    setAccount(e.target.value);
-                    const selected = accounts.find(a => a.id === e.target.value);
-                    if (selected) setRole(selected.role);
-                  }}>
+                  </> : <p role="status">Waiting for a runner. Start <code>python -m runner.explore</code> on your paired computer.</p>}
+                  <label>Sign in as<select value={account} onChange={e=>selectAccount(e.target.value)}>
                     <option value="">No sign-in</option>
                     {accounts.filter(a => a.credential_configured).map(a => <option key={a.id} value={a.id}>
                       {a.role}{accounts.some(other => other.id !== a.id && other.role === a.role) ? " · " + a.email : ""}
                     </option>)}
                   </select></label>
-                </div> : <p role="status">Waiting for a runner. Start <code>python -m runner.explore</code> on your paired computer.</p>}
+                </div>
+                <div className="bn-account-tools">
+                  <label className="bn-check"><input type="checkbox" checked={!!account} disabled={!accounts.length}
+                    onChange={e=>{
+                      const saved = accounts.find(a=>a.id===remembered.current) ?? accounts.find(a=>a.credential_configured);
+                      selectAccount(e.target.checked && saved ? saved.id : "");
+                    }}/>Use saved login</label>
+                  <button type="button" className="secondary" disabled={editing} onClick={()=>{setAdding(true); setMessage(""); setError("");}}>
+                    <Plus size={16} aria-hidden/>Add test account</button>
+                </div>
+                <p>Use test data only. The preview hides form fields and images.</p>
                 {account && <p>{accounts.find(a => a.id === account)?.email} · Only the paired runner receives sign-in credentials. The model gets the role.</p>}
               </div>
             </>}
@@ -548,7 +608,7 @@ export function GenerateCases({project, name, target, environment, engine, catal
                 <datalist id="draft-roles">{roles.map(role => <option key={role} value={role}/>)}</datalist>
               </label>
               {method === "objective" ? <label>Platform
-                <select name="engine" value={module} onChange={e => setModule(e.target.value)}>{engines.map(e => <option key={e}>{e}</option>)}</select>
+                <select name="engine" value={module} onChange={e => {setModule(e.target.value); setAccount("");}}>{engines.map(e => <option key={e}>{e}</option>)}</select>
               </label> : <label>Cases per batch
                 <select name="count" value={count} onChange={e => setCount(Number(e.target.value))}>{[1,2,3,4,5].map(n => <option key={n}>{n}</option>)}</select>
               </label>}
@@ -585,26 +645,43 @@ export function GenerateCases({project, name, target, environment, engine, catal
                 (withDocument && (documentText.length > 12000 || !!fileError)) ||
                 (!importing && !role.trim()) || (requirementsMode && !documentText.trim() && !requirement) ||
                 (!requirementsMode && !importing && !prompt.trim())}
-                className="primary">{busy ? "Preparing…" : explore ? "Explore and review" : importing ? "Review import (" + selectedCases.length + ")" : "Review scope"}<ArrowRight size={16}/></button>
+                className="primary">{busy ? "Preparing…" : explore ? "Generate exploration summary" : importing ? "Review import (" + selectedCases.length + ")" : "Review scope"}<ArrowRight size={16}/></button>
             </div>
           </>}
         </fieldset>
       </form>
       {scope && !preview && <section className="bn-review">
-        <h3 tabIndex={-1} ref={heading}>{scope.pages.length ? "Review exploration" : "Review scope"}</h3>
+        <h3 tabIndex={-1} ref={heading}>{scope.pages.length ? "Exploration completed" : "Review scope"}</h3>
         <p>{scope.draft.instructions}</p>
         {scope.imports && <ImportReview items={scope.imports}/>}
         {scope.draft.requirement_text && <p>Using {scope.draft.requirement_text.length.toLocaleString()} characters of unreviewed text. Expected results still need reviewed rules.</p>}
         <fieldset disabled={busy}>
           {scope.pages.length > 0 && <>
-            <h4><MonitorPlay size={17} aria-hidden/> Browser observations · {scope.pages.length} {scope.pages.length === 1 ? "page" : "pages"}</h4>
+            <details className="bn-results" open>
+            <summary>Review &amp; edit exploration results</summary>
+            <p><strong>Target URL</strong> · {scope.url}</p>
+            <label>Overview
+              <textarea rows={2} maxLength={600} value={focus} onChange={e=>{setFocus(e.target.value); setSummaryEdited(true);}}/>
+            </label>
+            {summaryEdited && <button type="button" className="secondary" onClick={()=>{
+              setFocus(overview(scope.pages,pageIds,scope.draft.role)); setSummaryEdited(false);
+            }}>Reset to selected pages</button>}
+            {frame && <details className="bn-screen"><summary>Last browser view</summary>
+              <img src={"data:image/jpeg;base64,"+frame} alt="Final filtered browser view"/></details>}
+            <h4><MonitorPlay size={17} aria-hidden/> Pages explored · {scope.pages.length} {scope.pages.length === 1 ? "page" : "pages"}</h4>
             <p>Include only relevant pages in the draft request. Labels describe navigation only.
               {scope.expires && <> Generate by {new Date(scope.expires).toLocaleTimeString()} or explore again.</>}</p>
             {scope.pages.map((page,i) => <label className="bn-pick" key={i}>
-              <input type="checkbox" checked={pageIds.includes(i)} onChange={() => setPageIds(toggle(pageIds,i))}/>
-              <span><strong>Page {i+1}</strong>{page.followed && <> · Followed {page.followed}</>}
-                <small>{[...page.controls,...page.links].join(" · ")}</small></span>
+              <input type="checkbox" checked={pageIds.includes(i)} onChange={() => {
+                  const ids=toggle(pageIds,i);
+                  setPageIds(ids);
+                  if (!summaryEdited) setFocus(overview(scope.pages,ids,scope.draft.role));
+                }}/>
+              <span><strong>Page {i+1} · {paths[i]}</strong>{page.followed && <> · Followed {page.followed}</>}
+                <small>Headings and controls · {page.controls.join(" · ") || "None"}</small>
+                {!!page.links.length && <small>Available links · {page.links.join(" · ")}</small>}</span>
             </label>)}
+            </details>
           </>}
           <h4><BookOpenCheck size={17} aria-hidden/> Reviewed rules</h4>
           {scope.rules.map(r => <label className="bn-pick" key={r.source}>
@@ -613,14 +690,14 @@ export function GenerateCases({project, name, target, environment, engine, catal
           </label>)}
           {!sources.length && <p className="bn-warning"><CircleHelp size={17} aria-hidden/>
             {scope.rules.length ? "No rules selected." : "No matching rule found."} Drafts will keep an open question and leave outcomes blank. You can link an approved requirement in the brief.</p>}
-          <label>{scope.pages.length ? "Corrections or additional focus (optional)" : "Additional focus (optional)"}
+          {!scope.pages.length && <label>Additional focus (optional)
             <textarea rows={2} maxLength={600} value={focus} onChange={e=>setFocus(e.target.value)}
               placeholder="Check the exact limit. Ask whether tax counts toward it."/>
-          </label>
+          </label>}
           {!!scope.pages.length && !pageIds.length && <p role="alert">Select at least one page to use for drafting.</p>}
           <div className="bn-actions">
             <button className="secondary" onClick={edit}>Edit brief</button>
-            <button className="primary" disabled={!!scope.pages.length && !pageIds.length} onClick={generate}><Sparkles size={16}/>{busy ? "Generating…" : "Generate drafts"}</button>
+            <button className="primary" disabled={!!scope.pages.length && !pageIds.length} onClick={generate}><Sparkles size={16}/>{busy ? "Generating…" : scope.pages.length ? "Generate test cases" : "Generate drafts"}</button>
           </div>
         </fieldset>
       </section>}

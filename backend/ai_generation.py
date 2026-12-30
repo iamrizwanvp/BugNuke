@@ -133,8 +133,8 @@ class DraftRequest(Input):
             raise ValueError("Choose an approved requirement or add a requirement excerpt.")
         if self.creation_method == "explore" and self.engine != "Web UI":
             raise ValueError("Explore a Web UI application.")
-        if self.creation_method and self.creation_method != "explore" and self.exploration_id:
-            raise ValueError("Use Explore URL for browser observations.")
+        if self.exploration_id and (self.engine != "Web UI" or self.creation_method not in (None, "objective", "explore")):
+            raise ValueError("Choose a Web UI objective or Explore URL for browser observations.")
         return self
 
 

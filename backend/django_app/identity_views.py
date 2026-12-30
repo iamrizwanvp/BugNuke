@@ -354,7 +354,7 @@ def save_profile(parsed, current):
         elif prior and prior["email"] == account.email:
             secret = prior["secret"]
         else:
-            raise HTTPException(422, "Enter a password for each new or changed account email.")
+            raise HTTPException(422, "Enter a password for each new or changed account login.")
         accounts.append({"id": str(account.id), "role": account.role,
                          "email": account.email, "secret": secret})
     return {**profile, "accounts": accounts}

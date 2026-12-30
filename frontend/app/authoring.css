@@ -432,3 +432,15 @@ dialog:has(.bn-generation) h2 { font-size:clamp(21px, 3vw, 26px); letter-spacing
 .bn-order-check p { font-weight:600 }
 .bn-order-check small { margin-top:5px }
 .bn-decision-row > div {min-width:0}
+
+.bn-studio[data-live=true] { display:grid; grid-template-columns:minmax(230px, 1fr) minmax(0, 2fr); gap:18px; align-items:start; }
+.bn-studio[data-live=true] .bn-history, .bn-results { overflow-wrap:anywhere; }
+.bn-screen { min-width:0; background:#f2f5fa; border-radius:16px; padding:14px; }
+.bn-screen img { display:block; width:100%; border-radius:10px; margin:12px 0; }
+.bn-screen h3, .bn-account-tools { display:flex; gap:8px; align-items:center; flex-wrap:wrap; }
+.bn-account-tools { justify-content:space-between; }
+.bn-screen p, .bn-results p { font-size:14px; color:#49576b; margin:10px 0; }
+.bn-results summary { font-weight:600; cursor:pointer; color:#5140be; padding:8px 0; }
+@container (max-width: 740px) {
+  .bn-studio[data-live=true] { grid-template-columns:minmax(0,1fr); }
+}

@@ -112,8 +112,8 @@ export function EnvironmentSettings({
               <input required name={"role-" + account.id} defaultValue={account.role} maxLength={160} placeholder="Sales manager"/>
             </label>
             {editable ? <>
-              <label>Account email
-                <input required type="email" autoComplete="off" name={"email-" + account.id} defaultValue={account.email} maxLength={254} placeholder="qa@example.com"/>
+              <label>Username or email
+                <input required type="text" autoComplete="off" name={"email-" + account.id} defaultValue={account.email} maxLength={254} placeholder="qa@example.com"/>
               </label>
               <label>{account.credential_configured ? "Change password" : "Password"}
                 <input type="password" autoComplete="new-password" name={"password-" + account.id} required={!account.credential_configured} maxLength={8192} placeholder={account.credential_configured ? "Leave blank to keep" : "Test password"}/>

@@ -2,6 +2,7 @@
 
 import argparse
 import asyncio
+import base64
 import json
 import re
 import time
@@ -66,7 +67,29 @@ def label(text, secrets):
     return value
 
 
-async def explore(job, site, paths, login_path, report):
+async def capture(page, allowed, labels):
+    # Only paint approved labels over the actual page geometry. Never preview login.
+    if page.url not in allowed or await page.locator("input[type=password]:visible").count():
+        return {}
+    await page.evaluate("""labels => {
+        document.querySelectorAll('[data-bn-preview]').forEach(e=>e.removeAttribute('data-bn-preview'));
+        for (const e of document.querySelectorAll('h1,h2,label,button,a[href]')) {
+            if (!e.children.length && labels.includes(e.textContent.trim())) e.setAttribute('data-bn-preview','');
+        }
+    }""", labels)
+    image = await page.screenshot(type="jpeg", quality=50, scale="css", timeout=2500,
+        style="""* { -webkit-text-fill-color:transparent!important; text-shadow:none!important;
+                     background-image:none!important; transition:none!important }
+                 *::before,*::after { content:none!important }
+                 [data-bn-preview] { -webkit-text-fill-color:currentColor!important }
+                 input,textarea,select,[contenteditable],iframe,canvas,video,img,svg,object,embed {
+                     visibility:hidden!important }""")
+    if len(image) > 180000 or page.url not in allowed:
+        return {}
+    return {"frame": base64.b64encode(image).decode(), "path": urlsplit(page.url).path or "/"}
+
+
+async def explore(job, site, paths, login_path, report, heartbeat=None):
     """URLs stay on this workstation. The remote planner can only select a visible link index."""
     allowed = {site + safe_path(p) for p in paths}
     base = job["base_url"]
@@ -93,6 +116,19 @@ async def explore(job, site, paths, login_path, report):
         )
         page = await context.new_page()
         page.set_default_timeout(9000)
+        current = {}
+        labels = []
+
+        async def monitor():
+            while True:
+                await asyncio.sleep(0.8)
+                try:
+                    frame = await capture(page, allowed, labels) if labels else {}
+                    if not await asyncio.to_thread(heartbeat, frame):
+                        break
+                except Exception:
+                    break
+            await browser.close()
 
         async def intercept(route):
             nonlocal permit_login, signed_in
@@ -148,7 +184,7 @@ async def explore(job, site, paths, login_path, report):
                 raise RuntimeError("No approved sign-in.")
             await visit(login["url"])
             await page.locator(
-                "input[type=email]:visible, input[name=username]:visible"
+                "input[type=email]:visible, input[name=username]:visible, input[name=email]:visible, input[autocomplete=username]:visible"
             ).fill(login["email"])
             await page.locator("input[type=password]:visible").fill(login["password"])
             permit_login = True
@@ -199,6 +235,10 @@ async def explore(job, site, paths, login_path, report):
                         titles.append(title)
                 elif title not in controls and len(controls) < 24:
                     controls.append(title)
+            if job.get("live_preview"):
+                labels[:] = controls + titles
+                current.clear()
+                current.update(await capture(page, allowed, labels))
             return json.dumps({"controls": controls, "links": titles})
 
         def run(session):
@@ -213,7 +253,8 @@ async def explore(job, site, paths, login_path, report):
                     timeout=15,
                 )
                 observation = bridge.call(ToolCall(name="browser_snapshot"))
-                choice = report(index, observation)
+                choice = report(index, observation, **current)
+                labels.clear()
                 if not choice:
                     break
                 if type(choice) is not int or not 1 <= choice <= len(
@@ -221,10 +262,14 @@ async def explore(job, site, paths, login_path, report):
                 ):
                     raise ValueError("Invalid link choice.")
 
+        watch = asyncio.create_task(monitor()) if job.get("live_preview") and heartbeat else None
         try:
             async with create_connected_server_and_client_session(server) as session:
                 await anyio.to_thread.run_sync(run, session)
         finally:
+            if watch:
+                watch.cancel()
+                await asyncio.gather(watch, return_exceptions=True)
             await browser.close()
 
 
@@ -260,16 +305,19 @@ def main():
             continue
         next_step = 0
 
-        def report(index, observation, identifier=job["id"]):
+        def report(index, observation, identifier=job["id"], **preview):
             nonlocal next_step
             result = post(
-                "/" + identifier, {"index": index, "observation": observation}
+                "/" + identifier, {"index": index, "observation": observation, **preview}
             )
             next_step = index + 1
             return result["link"]
 
         try:
-            asyncio.run(explore(job, args.origin, args.path, args.login_path, report))
+            def heartbeat(frame, identifier=job["id"]):
+                return post("/" + identifier + "/preview", frame)["active"]
+
+            asyncio.run(explore(job, args.origin, args.path, args.login_path, report, heartbeat))
         except Exception:  # noqa: BLE001 - isolate a failed job and never log sensitive browser errors
             print(
                 "Exploration stopped. Check the allowed paths, account and workspace status."

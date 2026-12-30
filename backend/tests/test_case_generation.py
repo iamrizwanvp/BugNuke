@@ -203,6 +203,39 @@ class GenerationTests(unittest.TestCase):
         self.assertEqual(self.client.post(self.url, json=data).status_code, 409)
         self.assertEqual(transport.call_count, 2)
 
+    @patch("backend.ai_generation.send_json")
+    def test_objective_preview_stays_out_of_model_and_history(self, transport):
+        self.explorer(["browser_snapshot", "browser_navigate"])
+        brief = dict(self.form, creation_method="objective", keep_session=True)
+        start = dict(self.start, draft=brief, live_preview=True)
+        created = self.client.post(self.explore, json=start)
+        self.assertEqual(created.status_code, 200, created.text)
+        work = self.claim()
+        self.assertTrue(work["live_preview"])
+        self.assertNotIn("plan", work)
+        session = self.explore + "/" + work["id"]
+        runner = self.worker + "/" + work["id"]
+        self.assertEqual(self.client.post(runner + "/preview", json={}).status_code, 401)
+        frame = "/9j/2Q=="
+        data = {"index": 0, "observation": {"controls": ["Orders"], "links": ["Details"]},
+                "frame": frame, "path": "/orders"}
+        transport.return_value = {"choices": [{"message": {"content": '{"link":0}'}}]}
+        self.assertEqual(self.client.post(runner, headers=self.auth, json=data).json(), {"link": 0})
+        status = self.client.get(session).json()
+        self.assertEqual(status["frame"], frame)
+        self.assertEqual(status["paths"], ["/orders"])
+        other, email, _ = account()
+        self.client.put(self.path + "/members", json={"email": email, "role": "maintainer"})
+        self.assertEqual(other.get(session).status_code, 404)
+        transport.return_value = response()
+        request = dict(brief, exploration_id=work["id"], review={"sources": [], "pages": [0]})
+        result = self.client.post(self.url, json=request)
+        self.assertEqual(result.status_code, 200, result.text)
+        self.assertNotIn(frame, str(transport.call_args_list))
+        history = self.ai + "/authoring-sessions/" + result.json()["session"]["id"]
+        self.assertNotIn(frame, self.client.get(history).text)
+        self.assertEqual(self.client.get(session).status_code, 404)
+
     def test_explore_start_path_stays_on_configured_origin(self):
         self.explorer(["browser_snapshot", "browser_navigate"])
         self.form["creation_method"] = "explore"

@@ -9,6 +9,7 @@ import subprocess
 import sys
 import tempfile
 import threading
+import time
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from urllib.parse import parse_qs
@@ -35,7 +36,7 @@ class Portal(BaseHTTPRequestHandler):
         self.server.seen.append(self.path)
         if self.path == "/login":
             self.html(
-                '<form method="post"><input type=email name=email><input type=password name=password>'
+                '<form method="post"><input type=text name=username><input type=password name=password>'
                 "<button type=submit>Sign in</button></form>"
             )
         elif self.headers.get("Cookie") != "access=fixture":
@@ -53,8 +54,8 @@ class Portal(BaseHTTPRequestHandler):
 
     def do_POST(self):
         fields = parse_qs(self.rfile.read(int(self.headers["Content-Length"])).decode())
-        if self.path == "/login" and fields == {
-            "email": ["lead@example.com"],
+        if self.path == "/login" and fields.get("username") in (["lead@example.com"], ["qa.buyer"]) and fields == {
+            "username": fields["username"],
             "password": [self.server.password],
         }:
             self.html("<h1>Welcome</h1>", True)
@@ -68,10 +69,13 @@ class FixtureModel(BaseHTTPRequestHandler):
         prompt = body["messages"][0]["content"]
         assert all(
             v not in prompt
-            for v in ("@example.com", "/delete", "External", "private", "http://")
+            for v in ("@example.com", "qa.buyer", "base64", "/delete", "External", "private", "http://")
         )
         if "one-based" in prompt:
             assert "Orders" in prompt
+            if "Purchaser" in prompt:
+                assert ORDER_RULE in prompt and "Find approvals" in prompt
+                time.sleep(3)
             result = {"link": 1}
         else:
             context = json.loads(prompt.split("\n", 1)[1])
@@ -80,6 +84,9 @@ class FixtureModel(BaseHTTPRequestHandler):
                 assert more == ["Review order approval"]
                 assert context["reviewer_focus"] == "Include a rejected order"
                 assert "browser_observations" not in context
+            elif context.get("role") == "Purchaser":
+                assert "Review order" in str(context["browser_observations"])
+                assert context["reviewer_focus"] == "Check pending approval"
             elif "browser_observations" in context:
                 assert context["unreviewed_requirement"] == "A lead reviews dispatch orders."
                 assert context["business_module"] == "Dispatch"
@@ -128,7 +135,7 @@ class FixtureModel(BaseHTTPRequestHandler):
                         "rule_excerpt": ORDER_RULE if amount == 5001 else "Pending approval",
                         "steps": [{"action": "Reload the submitted order", "expected": "Pending approval"}],
                     }
-                    for amount in (5001, 5000)
+                    for amount in ((5001,) if context.get("role") == "Purchaser" else (5001, 5000))
                 ]
         self.send_response(200)
         self.end_headers()
@@ -293,9 +300,9 @@ def verify(args, folder, portal):
                     page.screenshot(path=str(args.output / f"explore-{width}.png"))
             drafts = []
             page.on("request", lambda r: drafts.append(r.url) if r.url.endswith("/case-drafts") else None)
-            page.get_by_role("button", name="Explore and review").hover()
-            click("Explore and review")
-            expect(q(".bn-history h3")).to_have_text("Runner activity")
+            page.get_by_role("button", name="Generate exploration summary").hover()
+            click("Generate exploration summary")
+            expect(q(".bn-history h3")).to_have_text("Exploring")
             expect(page.get_by_role("button", name="Stop exploration")).to_be_enabled()
             q(".bn-review h3, .bn-generation [role=alert]").first.wait_for(
                 timeout=150000
@@ -306,6 +313,8 @@ def verify(args, folder, portal):
             expect(q(".bn-review")).to_contain_text("Review order")
             expect(q(".bn-review h3")).to_be_focused()
             q(".bn-review .bn-pick input").first.uncheck()
+            expect(q(".bn-review textarea")).not_to_have_value("Dispatch lead · Warehouse → Order approvals")
+            expect(q(".bn-review textarea")).to_have_value("Dispatch lead · Order approvals")
             q(".bn-review textarea").fill("Check the saved status")
 
             def widths(stage):
@@ -320,7 +329,7 @@ def verify(args, folder, portal):
 
             widths("scope")
             assert not drafts
-            click("Generate drafts")
+            click("Generate test cases")
             q(".bn-preview h3, .bn-generation [role=alert]").first.wait_for(timeout=65000)
             if q(".bn-generation [role=alert]").count():
                 raise AssertionError(q(".bn-generation [role=alert]").inner_text())
@@ -385,6 +394,7 @@ def verify(args, folder, portal):
                 click("Delete")
                 expect(q(".bn-session-list button")).to_have_count(0)
                 click("Back to brief")
+                page.get_by_label("Explore with Playwright").uncheck()
                 widths("objective")
                 page.set_viewport_size({"width": 1440, "height": 950})
                 q(".bn-tools summary").last.click()
@@ -501,6 +511,44 @@ def verify(args, folder, portal):
                 click("Delete Dispatch notes")
                 click("Confirm delete")
                 expect(q(".bn-guidance .bn-guide-row")).to_have_count(0)
+                click("Add test account")
+                q(".bn-compose:visible [name=role]").fill("Purchaser")
+                page.get_by_label("Username or email").fill("qa.buyer")
+                page.get_by_label("Password", exact=True).fill(portal.password)
+                click("Save and select")
+                expect(page.get_by_label("Use saved login")).to_be_checked()
+                page.reload()
+                click("Test repository")
+                page.locator("select[aria-label=Environment]").select_option(label="QA")
+                click("Generate with AI")
+                expect(page.get_by_label("Explore with Playwright")).to_be_checked()
+                page.get_by_label("Sign in as").select_option(index=2)
+                page.get_by_label("Use saved login").uncheck()
+                page.get_by_label("Use saved login").check()
+                expect(q(".bn-generation [name=role]")).to_have_value("Purchaser")
+                q(".bn-generation [name=instructions]").fill("Find approvals under Orders.")
+                q(".bn-tools summary").last.click()
+                q(".bn-generation [name=requirement]").select_option(index=1)
+                for stop in (True,False):
+                    worker = subprocess.Popen(worker.args)
+                    page.get_by_label("Paired runner").select_option(label="QA workstation",timeout=30000)
+                    click("Generate exploration summary")
+                    expect(q(".bn-screen img:visible")).to_be_visible(timeout=20000)
+                    assert q(".bn-screen img:visible").evaluate("e=>e.naturalWidth>0")
+                    if stop:
+                        if args.output:
+                            page.screenshot(path=str(args.output / "live.png"))
+                        click("Stop exploration")
+                        expect(q(".bn-generation")).to_contain_text("Exploration stopped")
+                        assert worker.wait(timeout=15) == 0
+                        assert portal.seen[-2:] == ["/login", "/"]
+                expect(q(".bn-review")).to_contain_text("/orders",timeout=20000)
+                expect(q(".bn-review")).to_contain_text(ORDER_RULE)
+                q(".bn-review textarea").fill("Check pending approval")
+                click("Generate test cases")
+                expect(q(".bn-preview article")).to_have_count(1)
+                expect(q(".bn-preview article blockquote")).to_contain_text(ORDER_RULE)
+                assert worker.wait(timeout=10) == 0
             print(
                 "PASS",
                 model["provider"],

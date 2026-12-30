@@ -152,7 +152,7 @@ def set_session_cookie(response, token, secure):
 class TestAccount(Input):
     id: UUID
     role: str = Field(min_length=1, max_length=160)
-    email: str = Field(min_length=3, max_length=254)
+    email: str = Field(min_length=1, max_length=254)
     password: SecretStr | None = Field(default=None, min_length=1, max_length=8192)
 
     @field_validator("role")
@@ -165,6 +165,11 @@ class TestAccount(Input):
     @field_validator("email")
     @classmethod
     def login_email(cls, value):
+        value = value.strip()
+        if "@" not in value:
+            if not value or not all(c.isalnum() or c in "._-" for c in value):
+                raise ValueError("Enter a username or email.")
+            return value
         if value.startswith("@") or value.endswith("@"):
             raise ValueError("Enter a test account email.")
         return Credentials.email_address(value)
@@ -189,7 +194,7 @@ class EnvironmentProfile(Input):
         if len({a.id for a in accounts}) != len(accounts) or len(
             {(a.role.casefold(), a.email) for a in accounts}
         ) != len(accounts):
-            raise ValueError("Each test account must have a distinct role and email combination.")
+            raise ValueError("Each test account must have a distinct role and login combination.")
         return accounts
 
 
