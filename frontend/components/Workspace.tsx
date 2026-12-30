@@ -936,6 +936,7 @@ export function Workspace() {
                   <CaseList
                     key={projectId}
                     project={projectId}
+                    projectName={selected?.name ?? "ERP workspace"}
                     catalog={catalog}
                     onSuite={entry => {setNotice(""); setCatalog(prev => [entry, ...prev]);}}
                     cases={businessCases}

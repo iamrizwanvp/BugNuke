@@ -6,6 +6,7 @@ import { selectFocus } from "../lib/select-focus";
 import { newId, type CaseSpec } from "../lib/business-cases";
 import type { CatalogItem } from "../lib/catalog";
 import { classification, labels, normalized } from "./ClassificationFields";
+import { downloadCaseFiles } from "../lib/case-files";
 
 type Props = {
   cases: CaseSpec[];
@@ -15,6 +16,7 @@ type Props = {
   resetPlatform: () => void;
   catalog: CatalogItem[];
   project: string;
+  projectName: string;
   onSuite: (entry: CatalogItem) => void;
   edit: (item: CaseSpec) => void;
   record: (items: CaseSpec[]) => void;
@@ -24,7 +26,7 @@ const keyOf = (item: CaseSpec) => item.id + "@" + (item.revision ?? 0);
 const statusOf = (item: CaseSpec) => item.approved ? "Approved" :
   item.question.trim() ? "Needs clarification" : "Draft";
 
-export function CaseList({ cases, canWrite, live, platform, resetPlatform, catalog, project, onSuite, edit, record }: Props) {
+export function CaseList({ cases, canWrite, live, platform, resetPlatform, catalog, project, projectName, onSuite, edit, record }: Props) {
   const [search, setSearch] = useState("");
   const [area, setArea] = useState("");
   const [category, setCategory] = useState("");
@@ -143,6 +145,7 @@ export function CaseList({ cases, canWrite, live, platform, resetPlatform, catal
   }
 
   return <div className="bn-case-library">
+    <p className="hint">{projectName} / Business module / Workflow / Category. Download the visible cases as organized Markdown and JSON files.</p>
     <fieldset className="bn-case-tools bn-form" disabled={busy} {...selectFocus}>
       <div className="bn-case-filters" data-expanded={filtersOpen}>
         <label className="bn-find">Find a test case
@@ -174,6 +177,13 @@ export function CaseList({ cases, canWrite, live, platform, resetPlatform, catal
       </div>
       <div className="bn-count">
         <span>{filtered.length} {filtered.length === 1 ? "case" : "cases"}</span>
+        <button className="secondary" disabled={!filtered.length} onClick={() => {
+          try {
+            downloadCaseFiles(projectName, project, filtered.map(row => row.item), catalog, classify);
+            setMessage("Prepared " + filtered.length + " cases in project folders. Check your downloads.");
+            setError("");
+          } catch { setError("Could not prepare the files. Try exporting one module at a time."); }
+        }}>Download case folders ({filtered.length})</button>
         {(area || category || search || status || platform !== "All") &&
           <button className="text-link" onClick={resetFilters}>Reset filters</button>}
         {canWrite && !!eligible.length && <label className="bn-check">
