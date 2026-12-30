@@ -299,7 +299,6 @@ with sync_playwright() as p:
             field("Coverage focus (optional)").fill(
                 "Draft one scenario above the dispatch limit and one at the limit. Ask for any missing rule."
             )
-            q(".bn-generation select[name=count]").select_option("2")
             click("Review scope")
             click("Generate drafts")
             expect(q(".bn-generation [role=alert]")).to_contain_text("agent policy")
@@ -355,7 +354,6 @@ with sync_playwright() as p:
             field("Coverage focus (optional)").fill(
                 "Draft one scenario above the dispatch limit and one at the limit. Ask for any missing rule."
             )
-            q(".bn-generation select[name=count]").select_option("2")
             widths("ai-form")
             click("Review scope")
             click("Generate drafts")
@@ -394,7 +392,6 @@ with sync_playwright() as p:
             click("Requirements")
             q(".bn-tools summary").last.click()
             field("Feature or workflow").fill("Dispatch")
-            q(".bn-generation select[name=count]").select_option("1")
             q(".bn-generation select[name=requirement]").select_option(index=1)
             field("Coverage focus (optional)").fill(
                 "Test a Dispatch lead submitting an order for 5001. Use the approved rule to check the resulting status."

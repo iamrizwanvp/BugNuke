@@ -142,10 +142,31 @@ class GenerationTests(unittest.TestCase):
         self.assertEqual(self.client.get(path).json(), [])
 
     @patch("backend.ai_generation.send_json")
+    def test_automatic_invoice_workflow_requires_ordered_roles(self, transport):
+        self.policy()
+        roles = ["Sales", "Accountant", "Admin"]
+        data = dict(self.form, creation_method="objective", count=0, role=roles[0],
+                    additional_roles=roles[1:], instructions="Close invoice, reconcile, check audit.")
+        plan = response()
+        plan["choices"][0]["message"]["content"] = json.dumps({"scenarios": ["Invoice audit"]})
+        steps = [
+            {"actor": role, "action": action, "expected": ""}
+            for role, action in zip(roles, ["Print and close INV-1", "Reconcile INV-1", "Audit INV-1"])
+        ]
+        for invalid in (steps[:2], steps[::-1], [*steps, {**steps[0], "actor": "Unknown"}]):
+            transport.side_effect = [plan, response(steps=invalid)]
+            self.assertEqual(self.client.post(self.url, json=data).status_code, 502)
+        transport.side_effect = [plan, response(steps=steps)]
+        result = self.client.post(self.url, json=data).json()
+        self.assertEqual(result["cases"][0]["steps"], steps)
+        self.assertEqual(result["input_units"], 420)
+        self.assertEqual(result["output_units"], 120)
+
+    @patch("backend.ai_generation.send_json")
     def test_creation_methods_and_unreviewed_text(self, transport):
         self.policy()
         for values in [
-            dict(creation_method="objective", count=2), dict(creation_method="import"),
+            dict(creation_method="import"),
             dict(creation_method="requirements", requirement_text=" "),
             dict(creation_method="objective", case_refs=[{"id": str(uuid4()), "revision": 1}]),
             dict(creation_method="explore", engine="API"),

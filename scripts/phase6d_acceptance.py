@@ -26,7 +26,7 @@ class Portal(BaseHTTPRequestHandler):
         self.send_response(200)
         self.send_header("Content-Type", "text/html")
         if cookie:
-            self.send_header("Set-Cookie", "access=fixture; HttpOnly; Path=/")
+            self.send_header("Set-Cookie", f"access={cookie}; HttpOnly; Path=/")
         self.end_headers()
         self.wfile.write(
             ("<style>body{margin:6%;font:22px system-ui}</style>" + content).encode()
@@ -39,7 +39,7 @@ class Portal(BaseHTTPRequestHandler):
                 '<form method="post"><input type=text name=username><input type=password name=password>'
                 "<button type=submit>Sign in</button></form>"
             )
-        elif self.headers.get("Cookie") != "access=fixture":
+        elif self.headers.get("Cookie") not in ("access=fixture", "access=buyer"):
             self.send_error(403)
         elif self.path == "/":
             self.html(
@@ -48,7 +48,12 @@ class Portal(BaseHTTPRequestHandler):
                 '<h2>hidden@example.com</h2><input value="private">'
             )
         elif self.path == "/orders":
-            self.html("<h1>Order approvals</h1><button>Review order</button>")
+            link = '<a href="/invoice">Invoice</a>' if self.headers["Cookie"] == "access=buyer" else ""
+            self.html("<h1>Order approvals</h1><button>Review order</button>" + link)
+        elif self.path == "/invoice":
+            self.html('<h1>Invoice</h1><a href="/report">Report</a>')
+        elif self.path == "/report":
+            self.html('<h1>Sales report</h1><a href="/orders">Orders</a>')
         else:
             self.send_error(404)
 
@@ -58,7 +63,7 @@ class Portal(BaseHTTPRequestHandler):
             "username": fields["username"],
             "password": [self.server.password],
         }:
-            self.html("<h1>Welcome</h1>", True)
+            self.html("<h1>Welcome</h1>", "buyer" if fields["username"] == ["qa.buyer"] else "fixture")
         else:
             self.send_error(403)
 
@@ -75,8 +80,12 @@ class FixtureModel(BaseHTTPRequestHandler):
             assert "Orders" in prompt
             if "Purchaser" in prompt:
                 assert ORDER_RULE in prompt and "Find approvals" in prompt
-                time.sleep(3)
+                time.sleep(3 if "Invoice" not in prompt else 0)
             result = {"link": 1}
+        elif prompt.startswith("Plan complete"):
+            context = json.loads(prompt.split("\n", 1)[1])
+            size = 7 if context.get("workflow_roles") else 2 if context["rules"] else 1
+            result = {"scenarios": [f"Order workflow {i}" for i in range(size)]}
         else:
             context = json.loads(prompt.split("\n", 1)[1])
             more = context["avoid_repeating_titles"]
@@ -137,6 +146,16 @@ class FixtureModel(BaseHTTPRequestHandler):
                     }
                     for amount in ((5001,) if context.get("role") == "Purchaser" else (5001, 5000))
                 ]
+                if context.get("workflow_roles"):
+                    assert context["workflow_roles"] == ["Purchaser", "Dispatch lead"]
+                    assert context["author_guidance"][0]["name"] == "rules.md"
+                    assert [p["role"] for p in context["browser_observations"]] == ["Purchaser"]*4 + ["Dispatch lead"]*2
+                    result["cases"] = [
+                        {**result["cases"][0], "title": title, "given": title, "steps": [
+                            {"actor": actor, "action": f"Review order as {actor}", "expected": "Pending approval"}
+                            for actor in context["workflow_roles"]]}
+                        for title in context["planned_cases"]
+                    ]
         self.send_response(200)
         self.end_headers()
         self.wfile.write(
@@ -249,6 +268,7 @@ def verify(args, folder, portal):
                 "/",
                 "--path",
                 "/orders",
+                "--path", "/invoice", "--path", "/report",
                 "--login-path",
                 "/login",
                 "--once",
@@ -271,9 +291,8 @@ def verify(args, folder, portal):
             q(".bn-tools summary").last.click()
             q(".bn-generation [name=feature]").fill("Orders approval")
             q(".bn-generation [name=instructions]").fill(
-                "Review an order from the Orders page."
+                "Draft one case to review an order from the Orders page."
             )
-            q(".bn-generation [name=count]").select_option("1")
             if not args.gemini_key_file:
                 q(".bn-generation [name=business_module]").fill("Dispatch")
                 q(".bn-generation [name=category]").fill("Permissions")
@@ -443,7 +462,6 @@ def verify(args, folder, portal):
                 q(".bn-tools summary").last.click()
                 q(".bn-generation [name=feature]").fill("Orders approval")
                 q(".bn-generation [name=instructions]").fill("Check totals of 5001 and 5000.")
-                q(".bn-generation [name=count]").select_option("2")
                 q(".bn-generation [name=requirement]").select_option(index=1)
                 click("Review scope")
                 expect(q(".bn-review")).to_contain_text(ORDER_RULE)
@@ -503,7 +521,7 @@ def verify(args, folder, portal):
                 expect(q(".bn-table tbody tr")).to_have_count(3)
                 click("Generate with AI")
                 q(".bn-tools summary").first.click()
-                expect(page.get_by_label("Dispatch notes", exact=True)).not_to_be_checked()
+                expect(page.get_by_label("Dispatch notes", exact=True)).to_be_checked()
                 click("Edit Dispatch notes")
                 page.get_by_label("Guidance").fill("Cover shipping.")
                 click("Save instruction")
@@ -511,6 +529,18 @@ def verify(args, folder, portal):
                 click("Delete Dispatch notes")
                 click("Confirm delete")
                 expect(q(".bn-guidance .bn-guide-row")).to_have_count(0)
+                page.get_by_label("Import rules file").set_input_files({
+                    "name":"rules.md", "mimeType":"text/markdown", "buffer":b"Check order status across roles."
+                })
+                click("Save instruction")
+                expect(page.get_by_label("rules.md", exact=True)).to_be_checked()
+                page.get_by_label("rules.md", exact=True).uncheck()
+                expect(page.get_by_label("rules.md", exact=True)).not_to_be_checked()
+                page.get_by_label("rules.md", exact=True).check()
+                expect(page.get_by_label("rules.md", exact=True)).to_be_checked()
+                expect(page.get_by_label("rules.md", exact=True)).to_be_enabled()
+                widths("rules")
+                page.set_viewport_size({"width": 1440, "height": 950})
                 click("Add test account")
                 q(".bn-compose:visible [name=role]").fill("Purchaser")
                 page.get_by_label("Username or email").fill("qa.buyer")
@@ -526,6 +556,8 @@ def verify(args, folder, portal):
                 page.get_by_label("Use saved login").uncheck()
                 page.get_by_label("Use saved login").check()
                 expect(q(".bn-generation [name=role]")).to_have_value("Purchaser")
+                expect(page.get_by_label("rules.md", exact=True)).to_be_checked()
+                page.get_by_role("checkbox", name="Dispatch lead").check()
                 q(".bn-generation [name=instructions]").fill("Find approvals under Orders.")
                 q(".bn-tools summary").last.click()
                 q(".bn-generation [name=requirement]").select_option(index=1)
@@ -542,13 +574,19 @@ def verify(args, folder, portal):
                         expect(q(".bn-generation")).to_contain_text("Exploration stopped")
                         assert worker.wait(timeout=15) == 0
                         assert portal.seen[-2:] == ["/login", "/"]
-                expect(q(".bn-review")).to_contain_text("/orders",timeout=20000)
+                expect(q(".bn-review")).to_contain_text("/orders",timeout=45000)
                 expect(q(".bn-review")).to_contain_text(ORDER_RULE)
                 q(".bn-review textarea").fill("Check pending approval")
                 click("Generate test cases")
-                expect(q(".bn-preview article")).to_have_count(1)
-                expect(q(".bn-preview article blockquote")).to_contain_text(ORDER_RULE)
+                expect(q(".bn-preview article")).to_have_count(7, timeout=15000)
+                expect(q(".bn-preview article blockquote").first).to_contain_text(ORDER_RULE)
+                expect(cases.first.locator("ol strong")).to_have_text(["Purchaser ·", "Dispatch lead ·"])
                 assert worker.wait(timeout=10) == 0
+                assert portal.seen[-8:] == ["/login", "/", "/orders", "/invoice", "/report", "/login", "/", "/orders"]
+                with page.expect_response(lambda r: "/cases/" in r.url and r.request.method == "PUT") as saved:
+                    click("Save selected drafts (7)")
+                assert [step["actor"] for step in saved.value.json()["steps"]] == ["Purchaser", "Dispatch lead"]
+                expect(q(".bn-table tbody tr")).to_have_count(10)
             print(
                 "PASS",
                 model["provider"],

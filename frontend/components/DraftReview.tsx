@@ -47,7 +47,7 @@ export function DraftReview({cases, saved, selected, recent, busy, select, match
             <summary>Review steps ({c.steps?.length ?? 0}) and expected results</summary>
             <p><b>Description</b> · {c.actor} · {c.engine} · {c.when}</p>
             <p><b>Preconditions</b> · {c.given}</p>
-            <ol>{c.steps?.map((step,i) => <li key={i}>{step.action}
+            <ol>{c.steps?.map((step,i) => <li key={i}>{c.steps?.some(s=>s.actor!==c.actor) && <strong>{step.actor} · </strong>}{step.action}
               <p><CornerDownRight aria-hidden size={14}/> <b>Expected</b> · {step.expected || "Needs confirmation"}</p>
             </li>)}</ol>
             <p><b>Expected outcome</b> · {c.then || "Awaiting a reviewed rule"}</p>

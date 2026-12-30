@@ -25,6 +25,7 @@ def decode(token):
 
 
 class EditInstruction(Instruction):
+    enabled: bool | None = None
     id: UUID | None = None
     version: int = 0
 
@@ -52,7 +53,7 @@ def save_instruction(request, response, user, principal, data, project_id):
             if rows.count() >= 50:
                 raise HTTPException(409, "Remove an unused instruction before adding another.")
             row = AuthoringInstruction(id=uuid4(), project_id=project, user_id=principal["user_id"], version=0)
-        value = data.model_dump(exclude={"id", "version"})
+        value = data.model_dump(exclude={"id", "version"}, exclude_none=True)
         row.payload = encode(value)
         row.version += 1
         row.save()
@@ -89,6 +90,8 @@ def prepare(project, principal, data, rules, policy):
     brief = data.model_dump(mode="json", exclude_none=True, exclude={
         "exploration_id", "review", "keep_session", "session_id", "session_version",
     })
+    if not data.additional_roles:
+        brief.pop("additional_roles", None)
     sources = [rule["source"] for rule in rules]
     if not data.session_id:
         if data.session_version:
@@ -107,8 +110,6 @@ def prepare(project, principal, data, rules, policy):
         or policy.revision != payload["batches"][0]["policy_revision"]
     ):
         raise HTTPException(409, "The brief, sources or policy changed. Review a new scope.")
-    if row.version >= 50:
-        raise HTTPException(409, "This session has 50 batches. Start a new brief to continue.")
     return row, payload
 
 

@@ -6,11 +6,11 @@ import type { CatalogItem } from "../lib/catalog";
 import { classification, labels, normalized } from "./ClassificationFields";
 
 export type Guidance = { name: string; content: string };
-type Entry = Guidance & {id:string; version:number};
+type Entry = Guidance & {id:string; version:number; enabled?:boolean};
 const same = (a:Guidance,b:Guidance) => a.name === b.name && a.content === b.content;
 
-export function Instructions({path, selected, change, onEditing}: {
-  path:string; selected:Guidance[]; change:(value:Guidance[])=>void; onEditing:(busy:boolean)=>void;
+export function Instructions({restoreDefaults,path, selected, change, onEditing}: {
+  restoreDefaults:boolean; path:string; selected:Guidance[]; change:(value:Guidance[])=>void; onEditing:(busy:boolean)=>void;
 }) {
   const [entries, setEntries] = useState<Entry[]>([]);
   const [editor, setEditor] = useState<Partial<Entry>>();
@@ -19,8 +19,13 @@ export function Instructions({path, selected, change, onEditing}: {
   const [removing, setRemoving] = useState("");
   useEffect(() => {
     let current = true;
-    request<Entry[]>(path).then(items => { if (current) setEntries(items); })
-      .catch(() => { if (current) setError("Could not load saved instructions."); });
+    setBusy(true); onEditing(true);
+    request<Entry[]>(path).then(items => {
+      if (!current) return;
+      setEntries(items);
+      if (restoreDefaults) change(items.filter(e=>e.enabled).map(({name,content})=>({name,content})));
+    }).catch(() => { if (current) setError("Could not load saved instructions."); })
+      .finally(()=>{ if(current) { setBusy(false); onEditing(false); } });
     return () => { current = false; };
   }, [path]);
   function edit(value?:Partial<Entry>) {
@@ -37,13 +42,32 @@ export function Instructions({path, selected, change, onEditing}: {
     }
     setBusy(true);
     try {
-      const saved = await request<Entry>(path + "/save", {...editor, name, content:editor.content.trim()});
+      const saved = await request<Entry>(path + "/save", {...editor, enabled:true, name, content:editor.content.trim()});
       const original = entries.find(e => e.id === saved.id);
       const next = original ? exclude(original) : selected;
       setEntries([saved, ...entries.filter(e => e.id !== saved.id)]);
-      if (next.length < 5) change([...next, {name:saved.name, content:saved.content}]);
+      change([...next, {name:saved.name, content:saved.content}]);
       edit();
     } catch(e) { setError(e instanceof Error ? e.message : "Could not save instructions."); }
+    finally { setBusy(false); }
+  }
+  async function toggleEntry(entry:Entry, checked:boolean) {
+    setBusy(true); onEditing(true); setError("");
+    change(checked ? exclude(entry) : [...selected,{name:entry.name,content:entry.content}]);
+    try {
+      const updated = await request<Entry>(path+"/save", {...entry, enabled:!checked});
+      setEntries(entries.map(e=>e.id===entry.id ? updated : e));
+    } catch(e) { change(selected); setError(e instanceof Error ? e.message : "Could not save selection."); }
+    finally { setBusy(false); onEditing(false); }
+  }
+  async function upload(file:File) {
+    setBusy(true); onEditing(true);
+    try {
+      if (!/\.md$/i.test(file.name) || file.size>8000) throw new Error();
+      const content = (await file.text()).trim();
+      if (!content || content.length>2000 || content.includes("\0")) throw new Error();
+      edit({name:file.name,content});
+    } catch { setError("Choose a Markdown file with 1–2,000 characters."); onEditing(false); }
     finally { setBusy(false); }
   }
   async function remove(entry:Entry) {
@@ -56,7 +80,7 @@ export function Instructions({path, selected, change, onEditing}: {
   }
   return <details className="bn-options">
     <summary><BookOpen size={16} aria-hidden/> Instructions {selected.length ? "· " + selected.length + " on" : ""}</summary>
-    <p>Save private guidance for this project. Only selected text goes to the model. Keep credentials out.</p>
+    <p>Save private guidance for this project. Enabled instructions apply to new sessions until switched off. They guide exploration and drafting, but do not approve outcomes. Keep credentials out.</p>
     <fieldset disabled={busy} className="bn-guidance">
       {selected.filter(s => !entries.some(e => same(s,e))).map((s,i) =>
         <label key={i} className="bn-check"><input checked type="checkbox" onChange={() => change(exclude(s))}/>
@@ -65,8 +89,7 @@ export function Instructions({path, selected, change, onEditing}: {
         const checked = selected.some(e => same(e,entry));
         return <div key={entry.id} className="bn-guide-row">
           <label className="bn-check"><input type="checkbox" checked={checked}
-            disabled={!!editor || (!checked && selected.length >= 5)}
-            onChange={() => change(checked ? exclude(entry) : [...selected, {name:entry.name,content:entry.content}])}/>
+            disabled={!!editor} onChange={()=>void toggleEntry(entry,checked)}/>
             {entry.name}</label>
           {removing === entry.id ? <>
             <button type="button" className="secondary" onClick={() => setRemoving("")}>Cancel</button>
@@ -77,7 +100,10 @@ export function Instructions({path, selected, change, onEditing}: {
           </>}
         </div>;
       })}
-      {selected.length >= 5 && <p>Up to five instructions can be active.</p>}
+      {!editor && <label className="bn-attach"><FileText size={16}/>Import rules.md
+        <input aria-label="Import rules file" type="file" accept=".md" onChange={e=>{
+          const file=e.target.files?.[0]; e.target.value=""; if(file) void upload(file);
+        }}/></label>}
       {editor ? <>
         <label>Instruction name<input maxLength={160} placeholder="Checkout rules" value={editor.name ?? ""}
           onChange={e => setEditor({...editor,name:e.target.value})}/></label>
@@ -123,13 +149,13 @@ export function RepositoryPicker({cases, catalog, ids, select}: {
     </div>
     <div className="bn-case-picker">
       {visible.map(({c,module,category}) => <label className="bn-pick" key={c.id}>
-        <input type="checkbox" checked={ids.includes(c.id)} disabled={ids.length >= 5 && !ids.includes(c.id)}
+        <input type="checkbox" checked={ids.includes(c.id)}
           onChange={() => select(ids.includes(c.id) ? ids.filter(id => id !== c.id) : [...ids,c.id])}/>
         <span>{c.title}<small>{[module,category,c.actor,c.engine,c.approved ? "Approved" : "Draft",c.id.slice(0,8)+" · v"+c.revision].filter(Boolean).join(" · ")}</small></span>
       </label>)}
       {!visible.length && <p>No matching current revisions. {suite ? "Suites can include historical revisions." : "Try another search or module."}</p>}
     </div>
-    <div className="bn-guide-row"><FolderOpen size={17}/><span>{ids.length} selected · Up to 5 per batch</span>
+    <div className="bn-guide-row"><FolderOpen size={17}/><span>{ids.length} selected</span>
       {!!ids.length && <button type="button" className="secondary" onClick={() => select([])}>Clear selection</button>}</div>
   </div>;
 }

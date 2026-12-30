@@ -13,11 +13,11 @@ import { ExplorationAccount } from "./ExplorationAccount";
 import type { Target } from "./EnvironmentSettings";
 
 type Runner = {id:string; name:string; capabilities:string[]; revoked_at:string|null; last_seen:string|null};
-type Page = {controls:string[]; links:string[]; followed?:string};
-type Exploration = {frame?:string; paths?:string[]; state:string; pages:Page[]; error?:string; expires_at:string};
+type Page = {role?:string; controls:string[]; links:string[]; followed?:string};
+type Exploration = {active_role?:string; frame?:string; paths?:string[]; state:string; pages:Page[]; error?:string; expires_at:string};
 type Rule = {source:string; rule:string};
 const methods = [
-  {id:"objective", label:"Describe a test", hint:"One user journey", icon:PenLine},
+  {id:"objective", label:"Describe a test", hint:"Describe a workflow", icon:PenLine},
   {id:"import", label:"Import cases", hint:"From this project", icon:FolderInput},
   {id:"requirements", label:"Requirements", hint:"Document or text", icon:FileText},
   {id:"explore", label:"Explore URL", hint:"With Playwright", icon:Globe},
@@ -29,7 +29,7 @@ type Scope = {
     case_refs?: {id:string;revision:number}[];
     guidance?: Guidance[];
     environment: Environment; environment_revision: number; feature: string;
-    engine: string; instructions: string; role: string; count: number;
+    engine: string; instructions: string; role: string; count: number; additional_roles?:string[];
     business_module?: string; category?: string; keep_session?: boolean; requirement_text?: string;
     requirement?: ReturnType<typeof parseRef>; exploration_id?: string;
   };
@@ -148,7 +148,7 @@ export function GenerateCases({project, name, target, environment, engine, catal
   const setRequirement = (value:string) => setRequirementsByMethod(prev => ({...prev,[method]:value}));
   const prompt = prompts[method] ?? "";
   const [features,setFeatures] = useState<Partial<Record<Method,string>>>({});
-  const [count,setCount] = useState(3);
+  const [extra,setExtra] = useState<string[]>([]);
   const withDocument = requirementsMode || method === "explore";
   const [documents,setDocuments] = useState<Partial<Record<Method,string>>>({});
   const documentText = documents[method] ?? "";
@@ -165,15 +165,15 @@ export function GenerateCases({project, name, target, environment, engine, catal
   const remembered = useRef("");
   function selectAccount(id:string) {
     const selected = accounts.find(a=>a.id===id);
-    setAccount(id);
+    setExtra([]); setAccount(id);
     if (selected) {
       remembered.current = id;
       setRole(selected.role);
     }
   }
   function overview(pages:Page[], ids:number[], actor:string) {
-    return actor+" · "+pages.flatMap((page,i)=>ids.includes(i)
-      ? [page.controls[0] || "Page "+(i+1)] : []).join(" → ");
+    return (actor+" · "+pages.flatMap((page,i)=>ids.includes(i)
+      ? [(page.role ? page.role+" · " : "")+(page.controls[0] || "Page "+(i+1))] : []).join(" → ")).slice(0,600);
   }
   async function cancelSession() {
     const session = sessionPath.current;
@@ -266,10 +266,10 @@ export function GenerateCases({project, name, target, environment, engine, catal
       const restoredMethod = brief.creation_method ?? (brief.count === 1 && !brief.requirement_text ? "objective" : "requirements");
       setMethod(restoredMethod); setShowHistory(false);
       setDocuments({[restoredMethod]:brief.requirement_text ?? ""}); setFileError(""); setFileNames({});
-      setRequirementsByMethod({[restoredMethod]:refValue(brief.requirement)}); setCount(brief.count);
+      setRequirementsByMethod({[restoredMethod]:refValue(brief.requirement)});
       setPrompts({[restoredMethod]:brief.instructions}); setFeatures({[restoredMethod]:brief.feature});
       setGuidance(brief.guidance ?? []); setChosen(brief.case_refs?.map(r => r.id) ?? []);
-      setFocus(batches[0]?.focus ?? ""); setAccount(""); setUrl(target?.base_url ?? "");
+      setFocus(batches[0]?.focus ?? ""); setExtra([]); setAccount(""); setUrl(target?.base_url ?? "");
       setScope({draft:{...brief,keep_session:true}, rules:[], pages:[]});
       setBatches(restored); setConfirmDelete(""); setError("");
     } catch (e) {
@@ -311,7 +311,8 @@ export function GenerateCases({project, name, target, environment, engine, catal
         keep_session: keep, requirement_text: withDocument ? documentText.trim() : "",
         feature, engine: explore ? "Web UI" : imported[0]?.engine ?? module,
         instructions, role: importing ? imported[0]?.actor || "Test user" : role.trim(),
-        count: importing ? imported.length : method === "objective" ? 1 : count, requirement: parseRef(requirement),
+        additional_roles: explore && account && extra.length ? extra.map(id=>accounts.find(a=>a.id===id)!.role) : undefined,
+        count: importing ? imported.length : 0, requirement: parseRef(requirement),
       };
       const {rules,imports} = await request<{rules:Rule[]; imports?:ImportedCase[]}>(path + "/ai/draft-context", draft, "POST");
       if (controller.signal.aborted) return;
@@ -321,7 +322,7 @@ export function GenerateCases({project, name, target, environment, engine, catal
         setFrame(undefined); setPaths([]);
         setProgress("Waiting for the paired runner…");
         const started = await request<{id:string}>(path + "/ai/explorations", {
-          live_preview:true, runner_id: values.get("runner"), account_id: account || null, start_path:startPath, draft,
+          live_preview:true, runner_id: values.get("runner"), account_id: account || null, additional_accounts: account ? extra : [], start_path:startPath, draft,
         }, "POST");
         draft.exploration_id = started.id;
         sessionPath.current = path + "/ai/explorations/" + started.id;
@@ -341,7 +342,7 @@ export function GenerateCases({project, name, target, environment, engine, catal
             setFocus(overview(pages,pages.map((_,i)=>i),draft.role));
             break;
           }
-          if (status.state === "running") setProgress("Exploring in Chromium · " + status.pages.length + " of up to 3 pages inspected");
+          if (status.state === "running" || status.active_role) setProgress("Exploring in Chromium · " + (status.active_role || draft.role) + " · " + status.pages.length + " pages inspected");
         }
         if (controller.signal.aborted) return;
         setProgress("");
@@ -463,7 +464,7 @@ export function GenerateCases({project, name, target, environment, engine, catal
           <p>{role} · {url}</p>
           <p role="status">{progress}</p>
           {livePages.map((page,i) => <div key={i} className="bn-live-step">
-            <strong>Page {i + 1} · {paths[i]}</strong>
+            <strong>Page {i + 1} · {paths[i]}{page.role && " · "+page.role}</strong>
             <p>{page.controls.join(" · ") || "No control labels found"}</p>
             {page.followed && <p>Followed {page.followed}</p>}
           </div>)}
@@ -513,7 +514,7 @@ export function GenerateCases({project, name, target, environment, engine, catal
       <div className="bn-studio-main" hidden={!!progress || showHistory}>
       {adding && <ExplorationAccount path={path} target={target} cancel={()=>setAdding(false)}
         saved={(result,id,role)=>{
-          onTargetSaved(result); remembered.current=id; setAccount(id); setRole(role); setAdding(false);
+          onTargetSaved(result); remembered.current=id; setExtra([]); setAccount(id); setRole(role); setAdding(false);
           setMessage("Test account saved and selected.");
         }}/>}
       <form key={resumeFrom?.id ?? "new"} hidden={adding || !!scope || !!progress || showHistory} onSubmit={prepare}>
@@ -524,7 +525,7 @@ export function GenerateCases({project, name, target, environment, engine, catal
               onClick={() => {
                 if (method === id) return;
                 setMethod(id); setError(""); setMessage(""); setFileError(""); setFocus("");
-                setAccount(""); setRunners([]);
+                setExtra([]); setAccount(""); setRunners([]);
               }}>
               <Icon size={21} aria-hidden/><span>{label}<small>{hint}</small></span>
               {method === id && <CheckCircle2 size={16} aria-hidden/>}
@@ -533,11 +534,11 @@ export function GenerateCases({project, name, target, environment, engine, catal
           {explore && !canExplore ? <p className="bn-warning">Only project maintainers can start a browser session. Ask a maintainer to explore this workflow.</p> : <>
             {importing && <RepositoryPicker cases={existing} catalog={catalog} ids={chosen} select={setChosen}/>}
             {objectiveWeb && <label className="bn-check"><input type="checkbox" checked={browser}
-              onChange={e=>{setBrowser(e.target.checked); setAccount("");}}/>Explore with Playwright before drafting</label>}
+              onChange={e=>{setBrowser(e.target.checked); setExtra([]); setAccount("");}}/>Explore with Playwright before drafting</label>}
             {explore && <>
               <label>Application URL<input type="url" required value={url} maxLength={512} onChange={e => setUrl(e.target.value)}/></label>
               <div className="bn-explore">
-                <p>Chromium opens on the paired computer. AI uses your brief and reviewed rules to follow up to two approved links.</p>
+                <p>Chromium opens on the paired computer. AI follows approved links for your workflow. Describe the steps and where to stop.</p>
                 <div className="bn-grid">
                   {runners.length ? <>
                   <label>Paired runner<select name="runner" required defaultValue={runners.length === 1 ? runners[0].id : ""}>
@@ -562,6 +563,14 @@ export function GenerateCases({project, name, target, environment, engine, catal
                     <Plus size={16} aria-hidden/>Add test account</button>
                 </div>
                 <p>Use test data only. The preview hides form fields and images.</p>
+                {account && accounts.some(a=>a.id!==account && a.credential_configured) && <div className="bn-guidance">
+                  <strong>Continue with other roles</strong>
+                  <p>Choose accounts in workflow order. Each starts a fresh browser session.</p>
+                  {accounts.filter(a=>a.id!==account && a.credential_configured).map(a=>
+                    <label key={a.id} className="bn-check"><input type="checkbox" checked={extra.includes(a.id)}
+                      onChange={()=>setExtra(toggle(extra,a.id))}/>
+                      {extra.includes(a.id) && (extra.indexOf(a.id)+2)+". "}{a.role} · {a.email}</label>)}
+                </div>}
                 {account && <p>{accounts.find(a => a.id === account)?.email} · Only the paired runner receives sign-in credentials. The model gets the role.</p>}
               </div>
             </>}
@@ -608,13 +617,11 @@ export function GenerateCases({project, name, target, environment, engine, catal
                 <datalist id="draft-roles">{roles.map(role => <option key={role} value={role}/>)}</datalist>
               </label>
               {method === "objective" ? <label>Platform
-                <select name="engine" value={module} onChange={e => {setModule(e.target.value); setAccount("");}}>{engines.map(e => <option key={e}>{e}</option>)}</select>
-              </label> : <label>Cases per batch
-                <select name="count" value={count} onChange={e => setCount(Number(e.target.value))}>{[1,2,3,4,5].map(n => <option key={n}>{n}</option>)}</select>
-              </label>}
+                <select name="engine" value={module} onChange={e => {setModule(e.target.value); setExtra([]); setAccount("");}}>{engines.map(e => <option key={e}>{e}</option>)}</select>
+              </label> : null}
             </div>}
             <div className="bn-tools">
-              <Instructions path={path+"/ai/instructions"} selected={guidance} change={setGuidance} onEditing={setEditing}/>
+              <Instructions restoreDefaults={!resumeFrom} path={path+"/ai/instructions"} selected={guidance} change={setGuidance} onEditing={setEditing}/>
               <details className="bn-options">
                 <summary><SlidersHorizontal size={16} aria-hidden/> Test options</summary>
                 <div className="bn-grid">
@@ -677,7 +684,7 @@ export function GenerateCases({project, name, target, environment, engine, catal
                   setPageIds(ids);
                   if (!summaryEdited) setFocus(overview(scope.pages,ids,scope.draft.role));
                 }}/>
-              <span><strong>Page {i+1} · {paths[i]}</strong>{page.followed && <> · Followed {page.followed}</>}
+              <span><strong>Page {i+1} · {paths[i]}{page.role && " · "+page.role}</strong>{page.followed && <> · Followed {page.followed}</>}
                 <small>Headings and controls · {page.controls.join(" · ") || "None"}</small>
                 {!!page.links.length && <small>Available links · {page.links.join(" · ")}</small>}</span>
             </label>)}
@@ -712,7 +719,7 @@ export function GenerateCases({project, name, target, environment, engine, catal
           <summary>Sources and model usage</summary>
           {batches.map((b,i) => <p key={i}>Batch {i+1} · {b.provider} · {b.model} · Policy v{b.policy_revision} · {b.rule_count} {b.rule_count === 1 ? "rule" : "rules"} · {b.input_units+b.output_units+(b.navigation_units??0)} units</p>)}
           {preview.observations?.map((p,i) => <p key={i}><b>Included page</b> · {[...p.controls,...p.links].join(" · ")}</p>)}
-          {preview.observations?.some(p => p.followed) && <p><strong>Suggested memory note</strong> · {account ? role : "The browser"} followed {preview.observations.map(p => p.followed).filter(Boolean).join(" → ")} to reach {preview.observations.at(-1)?.controls[0] || "the last page"}.</p>}
+          {!preview.observations?.some(p => p.role) && preview.observations?.some(p => p.followed) && <p><strong>Suggested memory note</strong> · {account ? role : "The browser"} followed {preview.observations.map(p => p.followed).filter(Boolean).join(" → ")} to reach {preview.observations.at(-1)?.controls[0] || "the last page"}.</p>}
           <p>Confirm each step and expected result against the cited clause before approval. No test has run.</p>
         </details>
         <DraftReview cases={cases} saved={saved} selected={selected} recent={recent} select={setSelected}

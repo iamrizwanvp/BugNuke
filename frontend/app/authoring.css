@@ -219,14 +219,14 @@ dialog:has(.bn-generation) {
 .bn-document { min-width: 0; }
 .bn-document svg { vertical-align: middle; }
 .bn-generation .bn-document .bn-guide-row { margin:12px 0; gap:12px; }
-.bn-generation .bn-document label.bn-attach {
+.bn-generation :is(.bn-document,.bn-guidance) label.bn-attach {
   position:relative; display:inline-flex; align-items:center; gap:6px; margin:0; min-height:44px;
   overflow:hidden; border-radius:22px; padding:0 16px; color:#4936b2; background:#edeaff; font-size:14px;
 }
-.bn-document .bn-attach:focus-within { outline:2px solid #4c39bf; outline-offset:3px; }
-.bn-document .bn-attach:hover { background:#e3deff; }
-.bn-document .bn-attach input[type=file] { position:absolute; inset:0; width:100%; height:100%; margin:0; opacity:0; cursor:pointer; }
-.bn-document .bn-attach input::file-selector-button { cursor:pointer; }
+:is(.bn-document,.bn-guidance) .bn-attach:focus-within { outline:2px solid #4c39bf; outline-offset:3px; }
+:is(.bn-document,.bn-guidance) .bn-attach:hover { background:#e3deff; }
+:is(.bn-document,.bn-guidance) .bn-attach input[type=file] { position:absolute; inset:0; width:100%; height:100%; margin:0; opacity:0; cursor:pointer; }
+:is(.bn-document,.bn-guidance) .bn-attach input::file-selector-button { cursor:pointer; }
 .bn-document textarea { margin-bottom: 12px; }
 .bn-draft-tags { color: #526073; font-size: 13px; }
 dialog:has(.bn-generation) .dialog-inner { padding: clamp(14px, 3vw, 28px); }
@@ -262,6 +262,18 @@ dialog:has(.bn-generation) h2 { font-size:clamp(21px, 3vw, 26px); letter-spacing
 .bn-guide-row { display:flex; align-items:center; gap:8px; flex-wrap:wrap; min-height:44px; color:#526073; font-size:13px; }
 .bn-guide-row > span, .bn-guide-row > label { margin-right:auto; }
 .bn-guidance .bn-guide-row > label { flex:1; margin-right:auto; }
+.bn-generation .bn-guidance label.bn-attach { justify-self:start; cursor:pointer; }
+.bn-generation .bn-guidance .bn-check { overflow-wrap:anywhere; min-height:44px; margin:0; cursor:pointer; }
+.bn-generation .bn-guidance .bn-guide-row input[type=checkbox] {
+  appearance:none; width:38px; height:22px; border:1px solid transparent; border-radius:12px;
+  background:radial-gradient(circle at 10px center,white 7px,transparent 8px) #64748b; cursor:pointer;
+}
+.bn-generation .bn-guidance .bn-guide-row input[type=checkbox]:checked {
+  background:radial-gradient(circle at calc(100% - 10px) center,white 7px,transparent 8px) #5140be;
+}
+@media (forced-colors:active) {
+  .bn-generation .bn-guidance .bn-guide-row input[type=checkbox] { appearance:auto; }
+}
 .bn-guidance button { justify-self:start; }
 .bn-guide-row button[aria-label] { padding:0; width:44px; background:#f1f4f8; color:#344257; }
 .bn-generation .bn-guidance { margin:12px 0; gap:10px; }

@@ -247,8 +247,6 @@ def repository_cases(project, data):
             **import_labels(project, case),
             "actions": [step["action"] for step in (case.get("steps") or [])],
         })
-    if sum(len(str(item)) for item in items) > 20000:
-        raise HTTPException(422, "These cases have many steps. Select a smaller group.")
     return items
 
 
@@ -280,6 +278,39 @@ def apply_review(review, rules, pages):
             page.pop("followed", None)
         chosen.append(page)
     return [sources[source] for source in review.sources], chosen
+
+
+def generate_coverage(scoped, policy, data, profile, rules, pages, imports):
+    results, cases = [], []
+    plan = []
+    if not imports and not data.count:
+        prompt = drafting.make_prompt(data, profile, rules, pages, planning=True)
+        results.append(complete(scoped, policy, prompt, 5))
+        plan = drafting.plan_titles(results[-1].text)
+    # Keep each response small enough for the provider. Process every group.
+    total = len(imports or plan) or data.count
+    for offset in range(0, total, 4):
+        size = min(4, total - offset)
+        group = plan[offset:offset + size]
+        originals = [{**item, "number": i} for i, item in
+                     enumerate((imports or [])[offset:offset + size], 1)]
+        part = data.model_copy(update={"count": size, "case_refs": (data.case_refs or [])[offset:offset + size]})
+        prompt = drafting.make_prompt(part, profile, rules, pages, originals, scenarios=group)
+        results.append(complete(scoped, policy, prompt, size))
+        batch = drafting.parse_drafts(results[-1].text, part, rules, originals)
+        if group and len(batch) != size:
+            raise HTTPException(502, "The provider skipped planned cases. Retry generation.")
+        cases.extend(batch)
+    if data.additional_roles and not data.session_id:
+        roles = [data.role, *data.additional_roles]
+
+        def covers_handoffs(case):
+            actors = iter(step["actor"] for step in case["steps"])
+            return all(role in actors for role in roles)
+
+        if not any(covers_handoffs(case) for case in cases):
+            raise HTTPException(502, "No draft covered all selected roles in order. Clarify the handoffs and retry.")
+    return cases, results
 
 
 @endpoint(["POST"], drafting.DraftRequest, project=True)
@@ -314,10 +345,9 @@ def generate(request, response, user, principal, data, project_id):
             pages, navigation_units = consume(scoped, principal, data, policy)
         rules, pages = apply_review(data.review, reviewed_rules(scoped, data), pages)
         session = authoring_history.prepare(scoped, principal, data, rules, policy)
-        prompt = drafting.make_prompt(data, target.profile, rules, pages, imports)
-        result = complete(scoped, policy, prompt, data.count)
         try:
-            cases = drafting.parse_drafts(result.text, data, rules, imports)
+            cases, results = generate_coverage(scoped, policy, data, target.profile, rules, pages, imports)
+            result = results[-1]
         except HTTPException as exc:
             # Commit usage even if the provider returned invalid drafts.
             failure = exc
@@ -330,8 +360,8 @@ def generate(request, response, user, principal, data, project_id):
                 "rule_count": len(rules),
                 "observations": pages,
                 "navigation_units": navigation_units,
-                "input_units": result.input_units,
-                "output_units": result.output_units,
+                "input_units": sum(r.input_units for r in results),
+                "output_units": sum(r.output_units for r in results),
             }
             if session:
                 preview["session"] = authoring_history.append(session, preview, data.review)

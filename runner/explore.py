@@ -4,6 +4,7 @@ import argparse
 import asyncio
 import base64
 import json
+from itertools import count
 import re
 import time
 from datetime import timedelta
@@ -247,7 +248,7 @@ async def explore(job, site, paths, login_path, report, heartbeat=None):
             if login:
                 bridge.call(ToolCall(name="browser_login"), timeout=30)
             choice = 0
-            for index in range(3):
+            for index in count(job.get("offset", 0)):
                 bridge.call(
                     ToolCall(name="browser_navigate", arguments={"index": choice}),
                     timeout=15,
@@ -303,13 +304,15 @@ def main():
         if not job:
             time.sleep(2)
             continue
-        next_step = 0
+        next_step = job.get("offset", 0)
+        next_role = False
 
         def report(index, observation, identifier=job["id"], **preview):
-            nonlocal next_step
+            nonlocal next_step, next_role
             result = post(
                 "/" + identifier, {"index": index, "observation": observation, **preview}
             )
+            next_role = bool(result.get("next_role"))
             next_step = index + 1
             return result["link"]
 
@@ -330,7 +333,7 @@ def main():
                 raise SystemExit(1) from None
         finally:
             job.clear()
-        if args.once:
+        if args.once and not next_role:
             return
 
 
