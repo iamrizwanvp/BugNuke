@@ -35,6 +35,8 @@ class CustomColumn(Payload):
 
 
 class Case(Payload):
+    tenant: Short = ""
+    memory_refs: list[Reference] = Field(default_factory=list)
     business_module: Required | None = None
     category: Required | None = None
     custom_columns: list[CustomColumn] | None = Field(default=None, max_length=50)

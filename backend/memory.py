@@ -13,7 +13,7 @@ namespace = UUID("a77d17a3-46c2-4f2d-b7cb-e7ccb48c5abb")
 
 
 class Source(Reference):
-    kind: Literal["requirement", "case", "run"]
+    kind: Literal["requirement", "case", "run", "exploration"]
 
 
 class Proposal(Input):
@@ -23,7 +23,8 @@ class Proposal(Input):
     module: str = Field(default="", max_length=160)
     environment: Literal["", "QA", "Staging", "Sandbox"] = ""
     role: str = Field(default="", max_length=160)
-    steps: list[str] = Field(default_factory=list, max_length=100)
+    tenant: str = Field(default="", max_length=160)
+    steps: list[str] = Field(default_factory=list)
     source: Source
     revision: int = Field(default=0, ge=0)
     supersedes: Reference | None = None
@@ -79,3 +80,15 @@ def observation(project, run):
     }
     id = uuid5(namespace, str(project) + ":" + run["id"][4:])
     return id, definition
+
+
+class Invalidate(Input):
+    revision: int = Field(ge=1)
+    reason: str = Field(min_length=1, max_length=600, pattern=r"\S")
+
+
+class Replay(Input):
+    additional_accounts: list[UUID] = Field(default_factory=list)
+    revision: int = Field(ge=1)
+    runner_id: UUID
+    account_id: UUID | None = None

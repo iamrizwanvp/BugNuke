@@ -41,7 +41,7 @@ def project_knowledge(project_id, data):
     from backend.memory import view
     heads = MemoryRevision.objects.filter(project_id=project_id).order_by("id", "-revision").distinct("id")
     return relevant_knowledge([view(row) for row in heads], environment=data.environment,
-        role=data.role, module=data.business_module or "", feature=data.feature)
+        role=data.role, module=data.business_module or "", feature=data.feature, tenant=data.tenant)
 
 
 def reviewed_rules(project_id, data):
@@ -72,6 +72,7 @@ def reviewed_rules(project_id, data):
         for row in heads
         if row["definition"].get("state") == "confirmed"
         and row["definition"].get("category") == "business_rule"
+        and row["definition"].get("tenant", "") == data.tenant
         and (not row["definition"].get("environment") or row["definition"]["environment"] == data.environment)
         and (not row["definition"].get("role") or row["definition"]["role"].casefold() == data.role.casefold())
         and (not row["definition"].get("module") or not data.business_module or
@@ -102,6 +103,7 @@ def reviewed_rules(project_id, data):
             {
                 "rule": item["content"],
                 "source": f"Project memory {row['id']} v{row['revision']}",
+                "memory_ref": {"id": str(row["id"]), "revision": row["revision"]},
                 "requirement_ref": {k: item["source"][k] for k in ("id", "revision")},
             }
         )
@@ -360,6 +362,10 @@ def generate(request, response, user, principal, data, project_id):
         try:
             profile = {**target.profile, "project_knowledge": project_knowledge(scoped, data)}
             cases, results = generate_coverage(scoped, policy, data, profile, rules, pages, imports)
+            for case in cases:
+                case["tenant"] = data.tenant
+                case["memory_refs"] = [{"id": m["id"], "revision": m["revision"]} for m in profile["project_knowledge"]]
+                case["memory_refs"].extend(r["memory_ref"] for r in rules if r.get("memory_ref") and r["source"] == case.get("source"))
             result = results[-1]
         except HTTPException as exc:
             # Commit usage even if the provider returned invalid drafts.

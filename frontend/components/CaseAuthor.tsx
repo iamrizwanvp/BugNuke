@@ -1,5 +1,6 @@
 "use client";
-import { useState } from "react";
+import { useEffect, useState } from "react";
+import { request } from "../lib/api";
 import { engines, type Engine } from "../lib/workspace";
 import { ReferenceSelect } from "./Catalog";
 import { ClassificationFields } from "./ClassificationFields";
@@ -7,7 +8,7 @@ import type { CatalogItem } from "../lib/catalog";
 import { newId, examples, type CaseSpec } from "../lib/business-cases";
 
 export function CaseAuthor({
-  roles, environment, columnNames, demo, cases,
+  roles, environment, columnNames, demo, cases, project,
   existing,
   engine,
   save,
@@ -15,6 +16,7 @@ export function CaseAuthor({
   readOnly = false,
   catalog = [],
 }: {
+  project?: string;
   roles: string[];
   cases: CaseSpec[];
   environment: string;
@@ -27,6 +29,9 @@ export function CaseAuthor({
   engine: Engine;
   save: (c: CaseSpec) => void;
 }) {
+  const [knowledge,setKnowledge]=useState<{id:string;revision:number;title:string;tenant?:string;state:string}[]>([]);
+  const [memoryError,setMemoryError]=useState("");
+  useEffect(()=>{let active=true;if(project&&!demo)request<typeof knowledge>("/projects/"+project+"/memory?state=confirmed").then(items=>{if(active)setKnowledge(items)}).catch(e=>{if(active)setMemoryError(e.message)});return()=>{active=false}},[project,demo]);
   const [draft, setDraft] = useState<CaseSpec>(
     () =>
       existing ?? {
@@ -134,6 +139,13 @@ export function CaseAuthor({
             ))}
           </select>
         </label>
+        <label>Tenant scope<input maxLength={160} value={draft.tenant??""} onChange={e=>change("tenant",e.target.value)} /></label>
+        {!demo && <details className="bn-wide"><summary>Project memory dependencies ({draft.memory_refs?.length??0})</summary>
+          <p>Choose reviewed revisions for this case. Changing these links requires case review again.</p>
+          {memoryError && <p role="status">{memoryError}</p>}
+          {(draft.memory_refs??[]).map(ref=><div key={ref.id}><span>{knowledge.find(k=>k.id===ref.id)?.title??ref.id} / pinned v{ref.revision}</span><button type="button" className="text-link" onClick={()=>{setDraft(d=>({...d,memory_refs:d.memory_refs?.filter(r=>r.id!==ref.id)}));setReviewed(false)}}>Remove dependency</button></div>)}
+          <label>Add or update reviewed memory<select value="" onChange={e=>{const item=knowledge.find(k=>k.id===e.target.value);if(item){setDraft(d=>({...d,memory_refs:[...(d.memory_refs??[]).filter(r=>r.id!==item.id),{id:item.id,revision:item.revision}]}));setReviewed(false)}}}><option value="">Choose current reviewed knowledge</option>{knowledge.filter(k=>(k.tenant??"")===(draft.tenant??"")).map(k=><option key={k.id} value={k.id}>{k.title} / v{k.revision}</option>)}</select></label>
+        </details>}
         <ClassificationFields cases={cases} catalog={catalog} values={draft} onChange={change}/>
         {catalog.length > 0 && (
           <details className="bn-wide"><summary>Link requirements and automation</summary>

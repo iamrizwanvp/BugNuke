@@ -566,6 +566,7 @@ class GenerationTests(unittest.TestCase):
         self.assertEqual(case["rule"], "Review all orders")
         self.assertEqual(case["requirement_ref"], req)
         self.assertIn("Project memory", case["source"])
+        self.assertTrue(case["memory_refs"])
         self.assertFalse(case["approved"])
         self.assertEqual(case["question"], "")
 

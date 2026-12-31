@@ -2,6 +2,8 @@ import type { Reference } from "./catalog";
 import { isEngine, type Engine } from "./workspace";
 
 export type CaseSpec = {
+  tenant?: string;
+  memory_refs?: Reference[];
   business_module?: string;
   category?: string;
   custom_columns?: { name: string; value: string }[];

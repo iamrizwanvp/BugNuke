@@ -190,6 +190,8 @@ def record_run(project_id, run_id, result, principal):
             if result.preview_token
             else {"environment_revision": environment_revision(project_id, result.environment)}
         )
+        from .memory_writes import pinned
+        context["project_knowledge"] = pinned(project_id, source, result.environment)
         row = ManualResult.objects.create(
             project_id=project_id, id=run_id, checks=outcomes, context=context, **values
         )

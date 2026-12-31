@@ -727,12 +727,21 @@ footer i {
   width: 18px;
 }
 .skip {
+  clip-path: inset(50%);
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  white-space: nowrap;
   position: fixed;
   left: 10px;
   top: -100px;
   z-index: 20;
 }
 .skip:focus {
+  clip-path: none;
+  width: auto;
+  height: auto;
+  overflow: visible;
   top: 4px;
   background: white;
   padding: 8px;

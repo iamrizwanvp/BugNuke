@@ -16,6 +16,19 @@ class KnowledgeTests(unittest.TestCase):
         self.assertEqual(result, [base])
         self.assertEqual(result[0]["revision"], 2)
 
+    def test_tenant_and_replay_mismatch(self):
+        from backend.project_knowledge import replay_matches
+        row = dict(id="one",title="Invoice",content="Invoice",category="workflow",state="confirmed",tenant="Tenant A")
+        args=dict(environment="QA",role="User",module="",feature="Invoice")
+        self.assertEqual(relevant_knowledge([row],**args),[])
+        self.assertEqual(relevant_knowledge([row],**args,tenant="Tenant B"),[])
+        self.assertEqual(relevant_knowledge([row],**args,tenant="Tenant A"),[row])
+        page=dict(path="/sales",role="Sales",controls=["Create"])
+        self.assertTrue(replay_matches([page],[page]))
+        self.assertFalse(replay_matches([page],[{**page,"controls":[]}]))
+        self.assertFalse(replay_matches([page],[{**page,"role":"Admin"}]))
+        self.assertFalse(replay_matches([page],[]))
+
     def test_unrelated_context_excluded(self):
         row = dict(id="one", title="Payroll", content="Pay staff", category="workflow", state="confirmed")
         self.assertEqual(relevant_knowledge([row], environment="QA", role="User", module="", feature="Invoice"), [])

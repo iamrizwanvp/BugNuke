@@ -1,5 +1,6 @@
 "use client";
 import { useEffect, useState, type FormEvent } from "react";
+import type { Target, TestAccount } from "./EnvironmentSettings";
 import { request, type Project } from "../lib/api";
 import {
   refValue,
@@ -21,6 +22,10 @@ type Entry = {
   environment?: string;
   role?: string;
   steps?: string[];
+  tenant?: string;
+  reason?: string;
+  verification?: {state:string; scope?:string; recorded_at?:string};
+  evidence?: {pages:{path:string;role:string;controls:string[];links:string[]}[]};
 };
 export function Memory({
   project,
@@ -36,10 +41,18 @@ export function Memory({
     [error, setError] = useState(""),
     [busy, setBusy] = useState(false),
     [history, setHistory] = useState<Entry[]>([]);
+  const [affected, setAffected] = useState<{id:string;title:string;revision:number;reason:string}[]>([]);
+  const [replayEntry, setReplayEntry] = useState<Entry|null>(null);
+  const [accounts,setAccounts]=useState<TestAccount[]>([]);
+  const replayRoles=Array.from(new Set(replayEntry?.evidence?.pages.map(p=>p.role)??[]));
+  const [runners, setRunners] = useState<{id:string;name:string}[]>([]);
+  const [replaySession, setReplaySession] = useState<string|null>(null);
+  const [replayStatus, setReplayStatus] = useState<{state:string;frame?:string;verification_result?:string;error?:string}|null>(null);
   const path = "/projects/" + project.id + "/memory",
     canReview = ["maintainer", "reviewer"].includes(project.role),
     canWrite = project.role !== "viewer";
   async function reload(nextState = state) {
+    setAffected(await request<typeof affected>(path + "/affected-cases"));
     setEntries(
       await request<Entry[]>(
         path + "?state=" + nextState + "&q=" + encodeURIComponent(query),
@@ -48,6 +61,7 @@ export function Memory({
   }
   useEffect(() => {
     let active = true;
+    request<typeof affected>(path + "/affected-cases").then(data=>{if(active)setAffected(data)}).catch(()=>{});
     request<Entry[]>(
       path + "?state=" + state + "&q=" + encodeURIComponent(query),
     )
@@ -61,6 +75,18 @@ export function Memory({
       active = false;
     };
   }, [path, state, query]);
+  useEffect(()=>{
+    if(!replaySession)return;
+    let active=true;
+    const poll=async()=>{try {
+      const status=await request<NonNullable<typeof replayStatus>>("/projects/"+project.id+"/ai/explorations/"+replaySession);
+      if(!active)return;
+      setReplayStatus(status);
+      if(["complete","failed"].includes(status.state)){setReplaySession(null);await reload();}
+    }catch(e){if(active){setError(e instanceof Error?e.message:"Replay unavailable");setReplaySession(null)}}};
+    void poll();const timer=setInterval(()=>void poll(),2000);
+    return ()=>{active=false;clearInterval(timer)};
+  },[replaySession,project.id]);
   const requirements = catalog.filter(
     (c) => c.kind === "requirement" && c.approved,
   );
@@ -76,6 +102,7 @@ export function Memory({
       module: previous?.module ?? "",
       environment: previous?.environment ?? "",
       role: previous?.role ?? "",
+      tenant: previous?.tenant ?? "",
       steps: previous?.steps ?? [],
       state: "proposed",
       source: previous?.source ?? { kind: "requirement", id: "", revision: 1 },
@@ -101,6 +128,7 @@ export function Memory({
         module: draft.module ?? "",
         environment: draft.environment ?? "",
         role: draft.role ?? "",
+        tenant: draft.tenant ?? "",
         steps: draft.steps ?? [],
         ...(supersedes ? { supersedes } : {}),
       });
@@ -153,6 +181,7 @@ export function Memory({
         <label>
           Memory state
           <select
+            disabled={busy}
             value={state}
             onChange={(e) => {
               setState(e.target.value);
@@ -165,6 +194,7 @@ export function Memory({
               "observed",
               "rejected",
               "superseded",
+              "outdated",
               "all",
             ].map((s) => (
               <option key={s}>{s}</option>
@@ -174,6 +204,7 @@ export function Memory({
         <label>
           Search statements
           <input
+            disabled={busy}
             value={query}
             maxLength={300}
             onChange={(e) => setQuery(e.target.value)}
@@ -182,9 +213,25 @@ export function Memory({
         </label>
       </div>
       {error && <p role="status">{error}</p>}
+      {!!affected.length && <div className="case-context"><h3>Cases needing memory review</h3><p>Review these dependencies before starting another run. Past results remain unchanged.</p>
+        {affected.map(c=><p key={c.id}><b>{c.title} v{c.revision}</b> {c.reason}</p>)}
+      </div>}
+      {replayEntry && <form className="catalog-editor" onSubmit={async e=>{
+        e.preventDefault();setBusy(true);setError("");const values=new FormData(e.currentTarget);
+        try{const result=await request<{id:string}>(path+"/"+replayEntry.id+"/replay",{revision:replayEntry.revision,runner_id:values.get("runner"),account_id:values.get("account-0")||null,additional_accounts:replayRoles.slice(1).map((_,i)=>values.get("account-"+(i+1)))},"POST");setReplaySession(result.id);setReplayStatus({state:"queued"});setReplayEntry(null)}catch(e){setError(e instanceof Error?e.message:"Replay failed")}finally{setBusy(false)}
+      }}><h3>Replay {replayEntry.title}</h3><p>Checks recorded navigation and controls. Business expectations remain separately reviewed.</p>
+        <label>Paired runner<select required name="runner">{runners.map(r=><option key={r.id} value={r.id}>{r.name}</option>)}</select></label>
+        {replayRoles.map((role,index)=><label key={role}>Account for {role}<select name={"account-"+index} required={replayRoles.length>1}><option value="">Without sign-in</option>{accounts.filter(a=>a.role===role&&a.credential_configured).map(a=><option key={a.id} value={a.id}>{a.role} / {a.email}</option>)}</select></label>)}
+        <button className="primary" disabled={busy||!runners.length}>Start navigation replay</button><button type="button" className="secondary" onClick={()=>setReplayEntry(null)}>Cancel</button>
+      </form>}
+      {replayStatus && <div className="case-context"><h3>Navigation replay / {(replayStatus.verification_result||replayStatus.state).replaceAll("_"," ")}</h3>
+        {replayStatus.error && <p>{replayStatus.error}</p>}
+        {replayStatus.frame && <img style={{width:"100%",height:"auto"}} src={"data:image/jpeg;base64,"+replayStatus.frame} alt="Live navigation replay"/>}
+        {replaySession && <button className="secondary" onClick={async()=>{try{await request("/projects/"+project.id+"/ai/explorations/"+replaySession+"/cancel",{},"POST");setReplaySession(null);setReplayStatus({state:"cancelled"})}catch(e){setError(e instanceof Error?e.message:"Could not stop replay")}}}>Stop replay</button>}
+      </div>}
       {draft && (
-        <form className="catalog-editor" onSubmit={save}>
-          <fieldset disabled={busy} className="editor-fields">
+        <form className="catalog-editor bn-form" onSubmit={save}>
+          <fieldset disabled={busy} className="editor-fields bn-grid">
             <label>Knowledge type<select value={draft.category} disabled={!!draft.supersedes}
               onChange={e=>setDraft({...draft,category:e.target.value,steps:[]})}>
               <option value="business_rule">Business rule</option><option value="workflow">Workflow</option>
@@ -194,8 +241,9 @@ export function Memory({
             <label>Environment<select value={draft.environment ?? ""} onChange={e=>setDraft({...draft,environment:e.target.value})}>
               <option value="">All environments</option><option>QA</option><option>Staging</option><option>Sandbox</option>
             </select></label>
+            <label>Tenant scope<input maxLength={160} value={draft.tenant??""} onChange={e=>setDraft({...draft,tenant:e.target.value})} placeholder="Empty means project-wide scope"/></label>
             <label>Applicable role<input maxLength={160} value={draft.role ?? ""} onChange={e=>setDraft({...draft,role:e.target.value})} placeholder="Leave empty for all roles"/></label>
-            <label>
+            <label className="bn-wide">
               Statement title
               <input
                 required
@@ -204,7 +252,7 @@ export function Memory({
                 onChange={(e) => setDraft({ ...draft, title: e.target.value })}
               />
             </label>
-            <label>
+            <label className="bn-wide">
               Knowledge description
               <textarea
                 aria-label="Memory business rule"
@@ -217,12 +265,12 @@ export function Memory({
                 }
               />
             </label>
-            {draft.category === "workflow" && <label>Workflow steps, one per line
+            {draft.category === "workflow" && <label className="bn-wide">Workflow steps, one per line
               <textarea required rows={5} value={(draft.steps ?? []).join("\n")}
                 onChange={e=>setDraft({...draft,steps:e.target.value.split("\n")})}/>
             </label>}
-            <label>
-              Approved source requirement
+            <label className="bn-wide">
+              Source requirement or retained discovery
               <select
                 required
                 value={draft.source.id ? refValue(draft.source) : ""}
@@ -251,7 +299,7 @@ export function Memory({
                 ))}
               </select>
             </label>
-            <div className="case-actions">
+            <div className="case-actions bn-wide">
               <button
                 type="button"
                 className="secondary"
@@ -275,13 +323,24 @@ export function Memory({
               </small>
             </div>
             <p>{entry.content}</p>
-            <small>{[entry.module,entry.environment,entry.role].filter(Boolean).join(" / ")}</small>
+            {entry.verification && <p>Navigation verification / {entry.verification.state.replaceAll("_"," ")}</p>}
+            {entry.reason && <p>{entry.reason}</p>}
+            {entry.evidence && <details><summary>Recorded discovery evidence</summary>{entry.evidence.pages.map((p,i)=><p key={i}>{p.role} / {p.path} / {p.controls.join(", ")}</p>)}</details>}
+            <small>{[entry.module,entry.environment,entry.role,entry.tenant].filter(Boolean).join(" / ")}</small>
             {!!entry.steps?.length && <ol>{entry.steps.map((step,index)=><li key={index}>{step}</li>)}</ol>}
             <small className="break">
               Source {entry.source.kind} · {entry.source.id} · v
               {entry.source.revision}
             </small>
             <div className="case-actions">
+              {entry.state === "proposed" && canWrite && <button className="secondary" disabled={busy} onClick={()=>setDraft(entry)}>Edit proposal</button>}
+              {entry.state === "confirmed" && canReview && <button className="secondary" disabled={busy} onClick={async()=>{
+                const reason=window.prompt("Why is this memory outdated?");if(!reason?.trim())return;
+                setBusy(true);try{await request(path+"/"+entry.id+"/invalidate",{revision:entry.revision,reason},"POST");await reload()}catch(e){setError(e instanceof Error?e.message:"Could not mark outdated")}finally{setBusy(false)}
+              }}>Mark outdated</button>}
+              {entry.state === "confirmed" && entry.evidence && project.role === "maintainer" && <button className="secondary" disabled={busy||!!replaySession} onClick={async()=>{
+                try{const [runnerList,targets]=await Promise.all([request<typeof runners>("/projects/"+project.id+"/runners"),request<Target[]>("/projects/"+project.id+"/environments")]);setRunners(runnerList);setAccounts(targets.find(t=>t.name===entry.environment)?.profile?.accounts??[]);setReplayEntry(entry)}catch(e){setError(e instanceof Error?e.message:"Runners unavailable")}
+              }}>Replay navigation</button>}
               {entry.state === "proposed" && canReview && (
                 <>
                   <button
@@ -300,7 +359,7 @@ export function Memory({
                   </button>
                 </>
               )}
-              {entry.state === "confirmed" && canWrite && (
+              {["confirmed","outdated"].includes(entry.state) && canWrite && (
                 <button className="secondary" onClick={() => propose(entry)}>
                   Propose successor
                 </button>

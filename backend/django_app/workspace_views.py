@@ -78,6 +78,8 @@ def save_case(request, response, user, principal, data, project_id, case_id):
 
     with project_transaction(principal, *(approvers if data.approved else editors)):
         validate_case_references(definition, partial(resolve_revision, project_id))
+        from .memory_writes import pinned
+        pinned(project_id, definition)
         with connection.cursor() as cursor:
             cursor.execute(
                 "SELECT pg_advisory_xact_lock(hashtextextended(%s, 0))",
@@ -105,6 +107,8 @@ def save_case(request, response, user, principal, data, project_id, case_id):
             user_id=principal["user_id"],
             action="case.approved" if data.approved else "case.drafted",
         )
+        from .memory_writes import source_changed
+        source_changed(project_id, "case", case_id, row.revision, principal["user_id"])
         return case_view(row)
 
 

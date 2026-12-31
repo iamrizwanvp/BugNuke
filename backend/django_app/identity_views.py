@@ -416,6 +416,8 @@ def environments(request, response, user, principal, data, project_id):
             profile=save_profile(parsed, current),
             secret=secret,
         )
+        from .memory_writes import environment_changed
+        environment_changed(scoped_project, parsed.name, settings.revision, principal["user_id"])
         AuditEvent.objects.create(
             project_id=scoped_project,
             user_id=principal["user_id"],

@@ -105,6 +105,8 @@ def save(request, response, user, principal, data, project_id, item_id):
             project_id=scoped_project, user_id=principal["user_id"],
             action="catalog.approved" if data.approved else "catalog.drafted",
         )
+        from .memory_writes import source_changed
+        source_changed(scoped_project, data.kind, item_id, row.revision, principal["user_id"])
         return service.view(row)
 
 

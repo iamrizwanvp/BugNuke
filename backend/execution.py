@@ -82,7 +82,9 @@ def submit(
             raise HTTPException(
                 409, "Select an enrolled runner advertising the fixture capability."
             )
+        knowledge = pinned_memory(conn, project_id, case, data.environment)
         manifest = {
+            "project_knowledge": knowledge,
             "request": request,
             "case": case,
             "environment_revision": environment_revision(conn, data.environment),
@@ -179,6 +181,7 @@ def retry(project_id: UUID, job_id: UUID, data: Retry, principal):
                                  AND credential_expires_at>now() AND capabilities ? :capability"""),
                             {"id": runner_id, "capability": capability}).first():
             raise HTTPException(409, "The original runner is no longer eligible for a retry.")
+        pinned_memory(conn, project_id, prior.manifest["case"], prior.manifest["request"]["environment"])
         new_id = job_id
         generation = prior.generation + 1
         saved = conn.execute(text("""INSERT INTO execution_job(project_id,id,manifest,retry_of,generation)
@@ -188,3 +191,15 @@ def retry(project_id: UUID, job_id: UUID, data: Retry, principal):
                      {"project": project_id, "id": uuid4(), "job": new_id, "payload": json.dumps({"job_id": str(new_id), "retry_of": str(data.job_id), "generation": generation})})
         audit(conn, principal, "execution.retried")
         return view(saved)
+
+
+def pinned_memory(conn, project_id, case, environment):
+    from .project_knowledge import pin_knowledge
+    conn.execute(text("SELECT pg_advisory_xact_lock(hashtextextended(:key,0))"), {"key": "memory-project:" + str(project_id)})
+    def resolve(identifier):
+        row = conn.execute(text("SELECT id,revision,definition FROM memory_revision WHERE project_id=:project AND id=:id ORDER BY revision DESC LIMIT 1"),
+            {"project": project_id, "id": identifier}).first()
+        return {**row.definition, "id": str(row.id), "revision": row.revision} if row else None
+    return pin_knowledge(case.get("memory_refs", []), resolve,
+        tenant=case.get("tenant", ""), environment=environment,
+        role=case["actor"], module=case.get("business_module", ""))

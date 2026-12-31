@@ -36,6 +36,7 @@ def search(request, response, user, principal, data, project_id):
         "observed",
         "rejected",
         "superseded",
+        "outdated",
         "all",
     }:
         raise HTTPException(422, "Invalid memory search filters.")
@@ -141,3 +142,9 @@ route("defects/<uuid:item_id>/review", "POST", defect_writes.review, defects.Rev
 route("runs/<uuid:run_id>/retest-preview", "POST", result_writes.preview, retests.Retest)
 route("runs/<uuid:run_id>/retest-start", "POST", result_writes.start, retests.Start)
 route("runs/<uuid:run_id>/evidence", "GET", evidence.list_evidence)
+
+route("memory/affected-cases", "GET", memory_writes.affected)
+route("memory/<uuid:item_id>/invalidate", "POST", memory_writes.invalidate, memory.Invalidate)
+
+from .knowledge_lifecycle import replay
+route("memory/<uuid:item_id>/replay", "POST", replay, memory.Replay)

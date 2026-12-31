@@ -88,6 +88,8 @@ def claim(project_id: UUID, runner_id: UUID, data: Claim, request):
         ).first()
         if not row:
             return {"state": "idle"}
+        from .execution import pinned_memory
+        pinned_memory(conn, project_id, row.manifest["case"], row.manifest["request"]["environment"])
         saved = conn.execute(
             text(
                 """UPDATE execution_job SET state='running',claim_id=:claim,lease_hash=:hash,

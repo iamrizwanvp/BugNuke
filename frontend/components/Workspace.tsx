@@ -1279,7 +1279,7 @@ export function Workspace() {
               />
             )}
             {sheet.type === "author" && (
-              <CaseAuthor
+              <CaseAuthor project={mode === "live" ? projectId : undefined}
                 cases={businessCases}
                 roles={Array.from(new Set(target?.profile?.accounts.map(a => a.role) ?? []))}
                 environment={env}

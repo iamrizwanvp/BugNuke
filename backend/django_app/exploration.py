@@ -16,6 +16,7 @@ from pydantic import Field, StrictInt
 
 from backend import runners
 from backend.ai_generation import DraftRequest
+from backend.catalog import Reference
 from backend.errors import HTTPException
 from backend.identity import Input
 from backend.secrets import cipher
@@ -38,6 +39,7 @@ Label = Annotated[str, Field(min_length=1, max_length=60, pattern=r"^[\p{L} &()-
 
 
 class Start(Input):
+    replay_memory: Reference | None = None
     live_preview: bool = False
     draft: DraftRequest
     runner_id: UUID
@@ -129,7 +131,7 @@ def exploration_brief(draft):
     # The browser needs the role and feature, never the attached document or instructions.
     fields = draft.model_dump(mode="json", exclude={"exploration_id", "review"})
     return {
-        **{k: fields[k] for k in ("environment", "environment_revision", "role", "feature")},
+        **{k: fields[k] for k in ("environment", "environment_revision", "role", "feature", "business_module", "tenant")},
         "digest": hashlib.sha256(json.dumps(fields, sort_keys=True).encode()).hexdigest(),
     }
 
@@ -145,6 +147,12 @@ def start(project_id, principal, data):
     payload["draft"] = exploration_brief(data.draft)
     with project_transaction(principal, "maintainer") as project:
         env, policy, _, _ = context(project, payload)
+        payload["application_origin"] = origin(env.base_url)
+        payload["multi_role"] = bool(data.draft.additional_roles)
+        if data.replay_memory:
+            from .knowledge_lifecycle import prepare_replay
+            payload["replay_pages"] = prepare_replay(project, data.replay_memory, data.draft)
+            payload["start_path"] = payload["replay_pages"][0]["path"]
         extra = payload["additional_accounts"]
         if extra or data.draft.additional_roles:
             if (not data.account_id or len(extra) != len(data.draft.additional_roles)
@@ -155,7 +163,8 @@ def start(project_id, principal, data):
                 raise HTTPException(409, "Reload the saved roles for this environment.")
             payload["role_queue"] = list(zip(extra, data.draft.additional_roles))
             payload["active_role"] = data.draft.role
-        draft_views.configured_models(project, policy, 512)
+        if not data.replay_memory:
+            draft_views.configured_models(project, policy, 512)
         # Keep planning inputs separate from the runner job and public observations.
         plan = {
             "objective": data.draft.instructions,
@@ -219,6 +228,8 @@ def status(project_id, principal, session_id):
         row = owned(project, principal, session_id)
         return {
             "state": row.state,
+            "memory_proposal_id": row.data.get("memory_proposal_id"),
+            "verification_result": row.data.get("verification_result"),
             "active_role": row.data.get("active_role"),
             "pages": row.data["pages"],
             "paths": row.data.get("paths", []),
@@ -323,7 +334,9 @@ def claim(project_id, runner_id, request, data):
             fail(row, exc.detail)
             return {}
         # The runner still enforces its own exact path allowlist before opening the browser.
-        path = row.data.get("start_path")
+        path = (row.data["replay_pages"][len(row.data["pages"])]["path"]
+                if row.data.get("replay_pages") and len(row.data["pages"]) < len(row.data["replay_pages"])
+                else row.data.get("start_path"))
         job = {"id": row.id, "base_url": data.origin + path if path else env.base_url, "tools": tools}
         job["offset"] = len(row.data["pages"])
         job["live_preview"] = row.data.get("live_preview", False)
@@ -341,6 +354,13 @@ def claim(project_id, runner_id, request, data):
 def choose_link(row, policy):
     pages, draft = row.data["pages"], row.data["draft"]
     links = pages[-1]["links"]
+    if row.data.get("replay_pages"):
+        index = len(pages) - 1
+        expected = row.data["replay_pages"]
+        if index >= len(expected):
+            return 0
+        followed = expected[index].get("followed")
+        return links.index(followed) + 1 if followed and followed in links else 0
     if not links:
         return 0
     current = row.data.get("active_role", draft["role"])
@@ -460,6 +480,9 @@ def step(project_id, runner_id, request, session_id, data):
             row.state = "queued"
         # Idle expiry is renewed by forward progress, never by dashboard polling.
         row.expires_at = timezone.now() + timedelta(minutes=3)
+        if row.state == "complete":
+            from .knowledge_lifecycle import completed
+            completed(row)
         row.save(update_fields=["state", "data", "expires_at"])
         if row.state == "queued":
             return {"link": 0, "next_role": True}

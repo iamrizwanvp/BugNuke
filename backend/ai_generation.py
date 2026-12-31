@@ -99,6 +99,7 @@ class Instruction(Input):
 
 
 class DraftRequest(Input):
+    tenant: str = Field(default="", max_length=160)
     creation_method: Literal["objective", "import", "requirements", "explore"] | None = None
     case_refs: list[Reference] | None = Field(default=None, min_length=1)
     guidance: list[Instruction] | None = Field(default=None, min_length=1)

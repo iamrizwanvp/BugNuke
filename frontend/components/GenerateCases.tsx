@@ -14,7 +14,7 @@ import type { Target } from "./EnvironmentSettings";
 
 type Runner = {id:string; name:string; capabilities:string[]; revoked_at:string|null; last_seen:string|null};
 type Page = {role?:string; controls:string[]; links:string[]; followed?:string};
-type Exploration = {active_role?:string; frame?:string; paths?:string[]; state:string; pages:Page[]; error?:string; expires_at:string};
+type Exploration = {memory_proposal_id?:string; active_role?:string; frame?:string; paths?:string[]; state:string; pages:Page[]; error?:string; expires_at:string};
 type Rule = {source:string; rule:string};
 const methods = [
   {id:"objective", label:"Describe a test", hint:"Describe a workflow", icon:PenLine},
@@ -30,7 +30,7 @@ type Scope = {
     guidance?: Guidance[];
     environment: Environment; environment_revision: number; feature: string;
     engine: string; instructions: string; role: string; count: number; additional_roles?:string[];
-    business_module?: string; category?: string; keep_session?: boolean; requirement_text?: string;
+    tenant?: string; business_module?: string; category?: string; keep_session?: boolean; requirement_text?: string;
     requirement?: ReturnType<typeof parseRef>; exploration_id?: string;
   };
   pages: Page[];
@@ -324,6 +324,7 @@ export function GenerateCases({project, name, target, environment, engine, catal
         creation_method:method, guidance:guidance.length ? guidance : undefined,
         case_refs: importing ? imported.map(c => ({id:c.id,revision:c.revision!})) : undefined,
         environment, environment_revision: target.revision,
+        tenant: String(values.get("tenant") || "").trim(),
         business_module: String(values.get("business_module") || "").trim() || undefined,
         category: String(values.get("category") || "").trim() || undefined,
         keep_session: keep, requirement_text: withDocument ? documentText.trim() : "",
@@ -354,6 +355,7 @@ export function GenerateCases({project, name, target, environment, engine, catal
           setPaths(status.paths ?? []);
           if (status.state === "failed") throw new Error(status.error || "Exploration stopped.");
           if (status.state === "complete") {
+            if(status.memory_proposal_id)setMessage("Discovery saved in Project memory under Proposed. Review it before future tests reuse it.");
             pages = status.pages;
             expires = status.expires_at;
             setSummaryEdited(false);
@@ -660,7 +662,8 @@ export function GenerateCases({project, name, target, environment, engine, catal
                   {requirementsMode && <label>Platform
                     <select name="engine" value={module} onChange={e => setModule(e.target.value)}>{engines.map(e => <option key={e}>{e}</option>)}</select>
                   </label>}
-                  <ClassificationFields cases={existing} catalog={catalog} values={resumeFrom?.brief}/>
+                  <label>Tenant scope (optional)<input name="tenant" defaultValue={resumeFrom?.brief.tenant??""} maxLength={160} placeholder="Tenant name for related tests" /></label>
+            <ClassificationFields cases={existing} catalog={catalog} values={resumeFrom?.brief}/>
                   {!requirementsMode && !!requirements.length && <label className="bn-wide">Approved requirement (optional)
                     <select name="requirement" value={requirement} onChange={e => setRequirement(e.target.value)}><option value="">Use confirmed project rules</option>
                       {requirements.map(r => <option key={r.id} value={refValue(r)}>{r.title} · v{r.revision}</option>)}

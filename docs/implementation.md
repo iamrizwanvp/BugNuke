@@ -444,3 +444,12 @@ Added authenticated project APIs for usage totals and a provider/policy settings
 ### MCP function-calling runtime · 10 December 2026
 
 Provider adapters now normalize OpenAI-compatible and Gemini function calls, Anthropic tool-use responses and Gemini function-call responses into one tool-call shape. `backend/ai_mcp_runtime.py` executes those calls only through the MCP bridge, preserving allowlists, approval gates and result limits. The runtime test proves a provider function call reaches an approved mock MCP tool; no ARTEMIS server is connected yet.
+
+
+### Project knowledge lifecycle verification - 31 December 2026
+
+Implemented automatic proposed navigation memory with retained evidence, human review, authenticated runner replay, exact tenant filtering, pinned generation/case/execution dependencies, manual result snapshots and affected-case reporting. Source revisions and discovery environment changes append invalidations. Case editing supports explicit dependency review. Replay is labelled navigation-only and does not establish business correctness.
+
+Verified 26 API/database checks on disposable PostgreSQL 18, plus 3 pure knowledge checks. The production frontend build passed. Headed Chromium exercised replay controls, evidence disclosure, tenant editing and outdated state with synthetic API responses at 1440, 768, 390 and 320 pixels, with no page overflow. A filter race during invalidation was found and fixed. The temporary browser profile was moved to D: after C: ran out of space; no user files were deleted. A skip-link clipping fix prevents the offscreen link appearing over full-page content while preserving keyboard access.
+
+Live ERP navigation and business-action replay remain separate acceptance conditions. These tests do not execute real invoice creation, printing or report validation.
