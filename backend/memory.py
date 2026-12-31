@@ -19,7 +19,11 @@ class Source(Reference):
 class Proposal(Input):
     title: str = Field(min_length=1, max_length=160)
     content: str = Field(min_length=1, max_length=6000)
-    category: Literal["business_rule", "test_note"]
+    category: Literal["business_rule", "test_note", "workflow", "application_structure"]
+    module: str = Field(default="", max_length=160)
+    environment: Literal["", "QA", "Staging", "Sandbox"] = ""
+    role: str = Field(default="", max_length=160)
+    steps: list[str] = Field(default_factory=list, max_length=100)
     source: Source
     revision: int = Field(default=0, ge=0)
     supersedes: Reference | None = None
@@ -28,6 +32,10 @@ class Proposal(Input):
     def nonblank(self):
         if not self.title.strip() or not self.content.strip():
             raise ValueError("Enter a title and a sourced statement.")
+        if any(not step.strip() or len(step) > 1000 for step in self.steps):
+            raise ValueError("Each workflow step must contain 1 to 1000 characters.")
+        if self.category == "workflow" and not self.steps:
+            raise ValueError("Add the workflow steps before saving.")
         if self.category == "business_rule" and self.source.kind != "requirement":
             raise ValueError(
                 "Use an approved requirement as the source of a business rule."

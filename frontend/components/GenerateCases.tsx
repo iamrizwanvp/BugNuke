@@ -62,6 +62,7 @@ type SessionKey = {id: string; version: number};
 type HistoryRow = SessionKey & {feature: string; environment: Environment; updated_at: string};
 type SavedSession = SessionKey & {brief: Scope["draft"]; sources: string[]; batches: Preview[]};
 type Preview = {
+  knowledge?: {id:string; revision:number; title:string; module?:string}[];
   session?: SessionKey;
   focus?: string;
   observations?: Page[];
@@ -744,6 +745,7 @@ export function GenerateCases({project, name, target, environment, engine, catal
         </div>
         <details className="bn-explore">
           <summary>Sources and model usage</summary>
+          {batches.flatMap((b,i)=>(b.knowledge ?? []).map(k=><p key={i+k.id}>Project knowledge used · {k.title} · v{k.revision}{k.module ? " · "+k.module : ""}</p>))}
           {batches.map((b,i) => <p key={i}>Batch {i+1} · {b.provider} · {b.model} · Policy v{b.policy_revision} · {b.rule_count} {b.rule_count === 1 ? "rule" : "rules"} · {b.input_units+b.output_units+(b.navigation_units??0)} units</p>)}
           {preview.observations?.map((p,i) => <p key={i}><b>Included page</b> · {[...p.controls,...p.links].join(" · ")}</p>)}
           {!preview.observations?.some(p => p.role) && preview.observations?.some(p => p.followed) && <p><strong>Suggested memory note</strong> · {account ? role : "The browser"} followed {preview.observations.map(p => p.followed).filter(Boolean).join(" → ")} to reach {preview.observations.at(-1)?.controls[0] || "the last page"}.</p>}

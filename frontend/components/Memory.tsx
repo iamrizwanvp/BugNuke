@@ -17,6 +17,10 @@ type Entry = {
   state: string;
   source: Source;
   supersedes?: Reference;
+  module?: string;
+  environment?: string;
+  role?: string;
+  steps?: string[];
 };
 export function Memory({
   project,
@@ -68,7 +72,11 @@ export function Memory({
       revision: 0,
       title: previous?.title ?? "",
       content: previous?.content ?? "",
-      category: "business_rule",
+      category: previous?.category ?? "business_rule",
+      module: previous?.module ?? "",
+      environment: previous?.environment ?? "",
+      role: previous?.role ?? "",
+      steps: previous?.steps ?? [],
       state: "proposed",
       source: previous?.source ?? { kind: "requirement", id: "", revision: 1 },
       ...(previous
@@ -90,6 +98,10 @@ export function Memory({
         content,
         category,
         source,
+        module: draft.module ?? "",
+        environment: draft.environment ?? "",
+        role: draft.role ?? "",
+        steps: draft.steps ?? [],
         ...(supersedes ? { supersedes } : {}),
       });
       setDraft(null);
@@ -121,17 +133,21 @@ export function Memory({
     <section className="panel full">
       <div className="panel-title">
         <h2>Project memory</h2>
+        <button className="secondary" disabled={!entries.length || busy} onClick={()=>{
+          const url=URL.createObjectURL(new Blob([JSON.stringify({format_version:1,project:{id:project.id,name:project.name},state,query,entries},null,2)],{type:"application/json"}));
+          const link=document.createElement("a");link.href=url;link.download="project-memory.json";link.click();setTimeout(()=>URL.revokeObjectURL(url),1000);
+        }}>Export displayed memory</button>
         <button
           className="secondary"
           disabled={!canWrite || busy}
           onClick={() => propose()}
         >
-          Propose a rule
+          Add project knowledge
         </button>
       </div>
       <p className="hint">
-        Confirmed rules inform future test planning. Run observations keep their
-        original context and outcome.
+        Save business rules, application structure and reusable workflows. Confirmed knowledge helps future test creation.
+        Confirmation records human review. It does not mean a workflow has been replayed successfully.
       </p>
       <div className="memory-filters">
         <label>
@@ -169,6 +185,16 @@ export function Memory({
       {draft && (
         <form className="catalog-editor" onSubmit={save}>
           <fieldset disabled={busy} className="editor-fields">
+            <label>Knowledge type<select value={draft.category} disabled={!!draft.supersedes}
+              onChange={e=>setDraft({...draft,category:e.target.value,steps:[]})}>
+              <option value="business_rule">Business rule</option><option value="workflow">Workflow</option>
+              <option value="application_structure">Application structure</option><option value="test_note">Test note</option>
+            </select></label>
+            <label>Business module<input maxLength={160} value={draft.module ?? ""} onChange={e=>setDraft({...draft,module:e.target.value})} placeholder="Sales"/></label>
+            <label>Environment<select value={draft.environment ?? ""} onChange={e=>setDraft({...draft,environment:e.target.value})}>
+              <option value="">All environments</option><option>QA</option><option>Staging</option><option>Sandbox</option>
+            </select></label>
+            <label>Applicable role<input maxLength={160} value={draft.role ?? ""} onChange={e=>setDraft({...draft,role:e.target.value})} placeholder="Leave empty for all roles"/></label>
             <label>
               Statement title
               <input
@@ -179,7 +205,7 @@ export function Memory({
               />
             </label>
             <label>
-              Business rule
+              Knowledge description
               <textarea
                 aria-label="Memory business rule"
                 required
@@ -191,6 +217,10 @@ export function Memory({
                 }
               />
             </label>
+            {draft.category === "workflow" && <label>Workflow steps, one per line
+              <textarea required rows={5} value={(draft.steps ?? []).join("\n")}
+                onChange={e=>setDraft({...draft,steps:e.target.value.split("\n")})}/>
+            </label>}
             <label>
               Approved source requirement
               <select
@@ -245,6 +275,8 @@ export function Memory({
               </small>
             </div>
             <p>{entry.content}</p>
+            <small>{[entry.module,entry.environment,entry.role].filter(Boolean).join(" / ")}</small>
+            {!!entry.steps?.length && <ol>{entry.steps.map((step,index)=><li key={index}>{step}</li>)}</ol>}
             <small className="break">
               Source {entry.source.kind} · {entry.source.id} · v
               {entry.source.revision}

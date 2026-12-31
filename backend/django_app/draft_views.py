@@ -36,6 +36,14 @@ def feature_terms(text):
     }
 
 
+def project_knowledge(project_id, data):
+    from backend.project_knowledge import relevant_knowledge
+    from backend.memory import view
+    heads = MemoryRevision.objects.filter(project_id=project_id).order_by("id", "-revision").distinct("id")
+    return relevant_knowledge([view(row) for row in heads], environment=data.environment,
+        role=data.role, module=data.business_module or "", feature=data.feature)
+
+
 def reviewed_rules(project_id, data):
     rules = []
     if data.requirement:
@@ -64,6 +72,10 @@ def reviewed_rules(project_id, data):
         for row in heads
         if row["definition"].get("state") == "confirmed"
         and row["definition"].get("category") == "business_rule"
+        and (not row["definition"].get("environment") or row["definition"]["environment"] == data.environment)
+        and (not row["definition"].get("role") or row["definition"]["role"].casefold() == data.role.casefold())
+        and (not row["definition"].get("module") or not data.business_module or
+             row["definition"]["module"].casefold() == data.business_module.casefold())
         and (
             not data.requirement
             or all(
@@ -254,7 +266,7 @@ def repository_cases(project, data):
 def draft_context(request, response, user, principal, data, project_id):
     """Preview server-owned sources without contacting the model or spending units."""
     with project_transaction(principal, "author", "reviewer", "maintainer") as scoped:
-        context = {"rules": reviewed_rules(scoped, data)}
+        context = {"rules": reviewed_rules(scoped, data), "knowledge": project_knowledge(scoped, data)}
         if data.case_refs:
             context["imports"] = repository_cases(scoped, data)
         return context
@@ -346,7 +358,8 @@ def generate(request, response, user, principal, data, project_id):
         rules, pages = apply_review(data.review, reviewed_rules(scoped, data), pages)
         session = authoring_history.prepare(scoped, principal, data, rules, policy)
         try:
-            cases, results = generate_coverage(scoped, policy, data, target.profile, rules, pages, imports)
+            profile = {**target.profile, "project_knowledge": project_knowledge(scoped, data)}
+            cases, results = generate_coverage(scoped, policy, data, profile, rules, pages, imports)
             result = results[-1]
         except HTTPException as exc:
             # Commit usage even if the provider returned invalid drafts.
@@ -358,6 +371,7 @@ def generate(request, response, user, principal, data, project_id):
                 "model": result.model,
                 "policy_revision": policy.revision,
                 "rule_count": len(rules),
+                "knowledge": profile["project_knowledge"],
                 "observations": pages,
                 "navigation_units": navigation_units,
                 "input_units": sum(r.input_units for r in results),

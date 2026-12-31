@@ -8,6 +8,40 @@ from support import account
     os.environ.get("BUGNUKE_TEST_DB") == "1", "requires a disposable migrated database"
 )
 class MemoryTests(unittest.TestCase):
+    def test_workflow_persistence_and_generation_context(self):
+        client, _, project = account()
+        path = "/api/v1/projects/" + project["id"]
+        source_id, item_id = str(uuid4()), str(uuid4())
+        module_id, workflow_id = str(uuid4()), str(uuid4())
+        client.put(path + "/catalog/" + module_id, json={"kind":"module", "title":"Sales", "approved":True})
+        client.put(path + "/catalog/" + workflow_id, json={"kind":"workflow", "title":"Invoice", "approved":True,
+            "module_ref":{"id":module_id,"revision":1}})
+        source = client.put(path + "/catalog/" + source_id, json={
+            "kind":"requirement", "title":"Invoice", "content":"Invoice retains sale items",
+            "workflow_ref":{"id":workflow_id,"revision":1},
+            "source":"Reviewed fixture", "approved":True})
+        self.assertEqual(source.status_code, 200, source.text)
+        payload = dict(title="Create invoice", content="Sales invoice navigation", category="workflow",
+            module="Sales", environment="QA", role="Salesperson", steps=["Open Sales", "Create invoice"],
+            source={"kind":"requirement", "id":source_id, "revision":source.json()["revision"]})
+        saved = client.put(path + "/memory/" + item_id, json=payload)
+        self.assertEqual(saved.status_code, 200, saved.text)
+        draft = dict(environment="QA",environment_revision=1,engine="Web UI",role="Salesperson",
+            feature="Invoice", instructions="Create invoice", business_module="Sales")
+        def context():
+            response = client.post(path + "/ai/draft-context",json=draft)
+            self.assertEqual(response.status_code,200,response.text)
+            return response.json()
+        self.assertEqual(context()["knowledge"], [])
+        confirmed = client.post(path + "/memory/" + item_id + "/review",json={"revision":1,"state":"confirmed"})
+        self.assertEqual(confirmed.status_code,200,confirmed.text)
+        result=context()
+        self.assertEqual(result["knowledge"][0]["steps"], payload["steps"])
+        self.assertEqual(result["knowledge"][0]["revision"], 2)
+        self.assertEqual(result["rules"], [])
+        draft["role"]="Accountant"
+        self.assertEqual(context()["knowledge"], [])
+
     def test_review_supersession_and_observation_deduplication(self):
         client, email, project = account()
         path = "/api/v1/projects/" + project["id"]
