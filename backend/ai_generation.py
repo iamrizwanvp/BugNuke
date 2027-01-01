@@ -12,6 +12,7 @@ from uuid import UUID, uuid4
 from pydantic import Field, model_validator
 
 from .catalog import Engine, Reference
+from . import browser_drafts
 from .errors import HTTPException
 from .identity import Input
 from .provider_adapters import ProviderAdapterError
@@ -91,6 +92,7 @@ class ScopeReview(Input):
     pages: list[Annotated[int, Field(strict=True, ge=0)]]
     focus: Note = ""
     previous_titles: list[Required] = Field(default_factory=list, max_length=20)
+    resolution: browser_drafts.Resolution | None = None
 
 
 class Instruction(Input):
@@ -123,6 +125,8 @@ class DraftRequest(Input):
 
     @model_validator(mode="after")
     def validate_method(self):
+        if self.review and self.review.resolution and not self.exploration_id:
+            raise ValueError("Return to the browser session to answer its questions.")
         if self.additional_roles and (self.engine != "Web UI" or self.creation_method not in ("objective", "explore")):
             raise ValueError("Choose a browser workflow for additional roles.")
         if self.creation_method == "import":
@@ -234,6 +238,11 @@ def make_prompt(data, profile, rules, observations=None, imports=None, *, planni
         )
     if scenarios:
         context["planned_cases"] = scenarios
+    if data.exploration_id:
+        return browser_drafts.prompt(
+            context, browser_drafts.checklist(data, rules, observations or []),
+            browser_drafts.targets(observations or [], data.role), data.count,
+        )
     task = {
         "objective": "Keep the requested end-to-end journey together. ",
         "import": (
@@ -283,6 +292,8 @@ def strip_fence(text):
 
 
 def parse_drafts(text, data, rules, imports=None):
+    if data.exploration_id:
+        return browser_drafts.parse(strip_fence(text), data)
     try:
         suggestions = Suggestions.model_validate_json(strip_fence(text)).cases
         if (data.count and len(suggestions) > data.count) or len(

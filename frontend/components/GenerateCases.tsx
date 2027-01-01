@@ -3,6 +3,7 @@ import { useEffect, useRef, useState, type FormEvent } from "react";
 import { Sparkles, ArrowRight, BookOpenCheck, MonitorPlay, CircleHelp, Layers, Plus, History, FileText, Trash2, FolderInput, Globe, PenLine, SlidersHorizontal, Paperclip, CheckCircle2 } from "lucide-react";
 import { Instructions, ImportReview, RepositoryPicker, type Guidance, type ImportedCase } from "./CreationSources";
 import { DraftReview } from "./DraftReview";
+import { CoverageReview, CoverageDetails, type Coverage, type Plan, type Answers } from "./CoverageReview";
 import { requirementText } from "../lib/requirement-text";
 import { ClassificationFields } from "./ClassificationFields";
 import { request } from "../lib/api";
@@ -13,7 +14,7 @@ import { ExplorationAccount } from "./ExplorationAccount";
 import type { Target } from "./EnvironmentSettings";
 
 type Runner = {id:string; name:string; capabilities:string[]; revoked_at:string|null; last_seen:string|null};
-type Page = {role?:string; controls:string[]; links:string[]; followed?:string};
+type Page = {role?:string; controls:string[]; links:string[]; followed?:string; limited?:boolean; buttons?:string[]; earlier_links?:number[]};
 type Exploration = {memory_proposal_id?:string; active_role?:string; frame?:string; paths?:string[]; state:string; pages:Page[]; error?:string; expires_at:string};
 type Rule = {source:string; rule:string};
 const methods = [
@@ -61,7 +62,11 @@ function toggle<T>(values:T[], value:T) {
 type SessionKey = {id: string; version: number};
 type HistoryRow = SessionKey & {feature: string; environment: Environment; updated_at: string};
 type SavedSession = SessionKey & {brief: Scope["draft"]; sources: string[]; batches: Preview[]};
+type Pending = {coverage_review: Plan; expires_at: string; brief:Scope["draft"] & {
+  review:{sources:string[];pages:number[];focus:string;previous_titles:string[]};
+}};
 type Preview = {
+  coverage?: Coverage;
   knowledge?: {id:string; revision:number; title:string; module?:string}[];
   session?: SessionKey;
   focus?: string;
@@ -119,6 +124,9 @@ export function GenerateCases({project, name, target, environment, engine, catal
   const path = "/projects/" + project;
   const historyPath = path + "/ai/authoring-sessions";
   const [history, setHistory] = useState<HistoryRow[]>([]);
+  const [pending, setPending] = useState<Pending[]>([]);
+  const [clarify, setClarify] = useState<Pending>();
+  const keepCheckpoint = useRef(false);
   const [historyError, setHistoryError] = useState("");
   const [confirmDelete, setConfirmDelete] = useState("");
   const [resumeFrom, setResumeFrom] = useState<SavedSession>();
@@ -193,10 +201,16 @@ export function GenerateCases({project, name, target, environment, engine, catal
       return false;
     }
   }
-  useEffect(() => () => { active.current?.abort(); cancelSession(); }, []);
+  useEffect(() => () => {
+    active.current?.abort();
+    if (!keepCheckpoint.current) void cancelSession();
+  }, []);
   useEffect(() => {
     if (scope) return;
     let current = true;
+    if (canExplore) request<Pending[]>(path+"/ai/pending-coverage").then(rows=>{
+      if(current) setPending(rows.filter(p=>p.brief.environment===environment));
+    }).catch(()=>{if(current) setHistoryError("Pending questions are unavailable.");});
     request<HistoryRow[]>(historyPath).then(rows => {
       if (current) {
         setHistory(rows.filter(entry => entry.environment === environment));
@@ -204,7 +218,7 @@ export function GenerateCases({project, name, target, environment, engine, catal
       }
     }).catch(() => { if (current) setHistoryError("Session history is unavailable."); });
     return () => { current = false; };
-  }, [historyPath, environment, scope]);
+  }, [historyPath, environment, scope, canExplore]);
   async function onlineRunners() {
     const list = await request<Runner[]>(path + "/runners");
     return list.filter(r => !r.revoked_at && r.capabilities.includes("playwright_mcp")
@@ -230,7 +244,7 @@ export function GenerateCases({project, name, target, environment, engine, catal
       heading.current.focus({preventScroll:true});
       heading.current.closest("dialog")?.scrollTo(0,0);
     }
-  }, [scope, preview, !!progress]);
+  }, [scope, preview, !!progress, clarify]);
 
   async function readRequirement(file: File) {
     setFileError("");
@@ -330,7 +344,7 @@ export function GenerateCases({project, name, target, environment, engine, catal
         keep_session: keep, requirement_text: withDocument ? documentText.trim() : "",
         feature, engine: explore ? "Web UI" : imported[0]?.engine ?? module,
         instructions, role: importing ? imported[0]?.actor || "Test user" : testRole,
-        additional_roles: explore && account && extra.length ? extra.map(id=>accounts.find(a=>a.id===id)!.role) : undefined,
+        additional_roles: explore && !guest && account && extra.length ? extra.map(id=>accounts.find(a=>a.id===id)!.role) : undefined,
         count: importing ? imported.length : 0, requirement: parseRef(requirement),
       };
       const {rules,imports} = await request<{rules:Rule[]; imports?:ImportedCase[]}>(path + "/ai/draft-context", draft, "POST");
@@ -387,6 +401,8 @@ export function GenerateCases({project, name, target, environment, engine, catal
   }
 
   function edit() {
+    keepCheckpoint.current = false;
+    setClarify(undefined);
     if (scope?.pages.length) setFocus("");
     void cancelSession();
     setFrame(undefined); setPaths([]);
@@ -401,7 +417,24 @@ export function GenerateCases({project, name, target, environment, engine, catal
     setError("");
   }
 
-  async function generate() {
+  function openQuestions(entry:Pending) {
+    const {brief} = entry;
+    const method = brief.creation_method ?? "explore";
+    setResumeFrom({id:entry.coverage_review.plan_id,version:0,brief,sources:brief.review.sources,batches:[]});
+    setRetained(undefined); setKeep(true); setModule(brief.engine); setBrowser(true);
+    setSignIn(false); setAccount(""); setExtra([]); setUrl(target?.base_url ?? "");
+    setShowHistory(false); setMethod(method); setRole(brief.role); setGuestRole(brief.role);
+    setPrompts({[method]:brief.instructions}); setFeatures({[method]:brief.feature});
+    setRequirementsByMethod({[method]:refValue(brief.requirement)});
+    setDocuments({[method]:brief.requirement_text ?? ""}); setGuidance(brief.guidance ?? []);
+    setScope({draft:brief, rules:[], pages:[]});
+    setSources(brief.review.sources); setFocus(brief.review.focus);
+    sessionPath.current = path + "/ai/explorations/" + brief.exploration_id;
+    keepCheckpoint.current = true;
+    setClarify(entry);
+  }
+
+  async function generate(resolution?:Answers) {
     if (!scope || busy) return;
     setError("");
     setMessage("");
@@ -409,7 +442,9 @@ export function GenerateCases({project, name, target, environment, engine, catal
     const controller = new AbortController();
     active.current = controller;
     try {
-      const result = await request<Preview>(path + "/ai/case-drafts", {
+      const result = await request<Preview|Pending>(path + "/ai/case-drafts", clarify ? {
+        ...clarify.brief, review:{...clarify.brief.review,resolution},
+      } : {
         ...scope.draft,
         session_id: retained?.id, session_version: retained?.version,
         exploration_id: preview ? undefined : scope.draft.exploration_id,
@@ -420,8 +455,15 @@ export function GenerateCases({project, name, target, environment, engine, catal
           previous_titles: cases.slice(-20).map(c => c.title),
         },
       }, "POST");
-      sessionPath.current = ""; setFrame(undefined);
       if (controller.signal.aborted) return;
+      setFrame(undefined);
+      if ("coverage_review" in result) {
+        keepCheckpoint.current = !!result.brief.keep_session;
+        setClarify(result);
+        return;
+      }
+      sessionPath.current = ""; keepCheckpoint.current=false;
+      setClarify(undefined);
       setRetained(result.session);
       const added = result.cases.filter((item,index,all) =>
         !cases.some(c => repeatedDraft(c,item)) && !all.slice(0,index).some(c => repeatedDraft(c,item)));
@@ -470,7 +512,7 @@ export function GenerateCases({project, name, target, environment, engine, catal
       <Sparkles size={18} aria-hidden/><strong>{name}</strong> · {environment}
       {!scope && !progress && !adding && target && <button type="button" className="secondary" disabled={busy || editing}
         aria-expanded={showHistory} onClick={() => {setShowHistory(!showHistory); setConfirmDelete(""); setError("");}}>
-        <History size={16} aria-hidden/>{showHistory ? "Back to brief" : "History (" + history.length + ")"}
+        <History size={16} aria-hidden/>{showHistory ? "Back to brief" : "History (" + (history.length+pending.length) + ")"}
       </button>}
     </div>
     {!target ? <div className="bn-actions">
@@ -493,8 +535,14 @@ export function GenerateCases({project, name, target, environment, engine, catal
         </> : !scope ? <>
           <h3><History size={18} aria-hidden/>Your sessions</h3>
           {historyError && <p role="alert">{historyError}</p>}
-          {!history.length && !historyError && <p>Generate drafts to start a private session in {environment}. Return here to review or extend it.</p>}
+          {!history.length && !pending.length && !historyError && <p>Generate drafts to start a private session in {environment}. Return here to review or extend it.</p>}
           <div className="bn-session-list">
+          {pending.map(entry=><div key={entry.coverage_review.plan_id}>
+            <button disabled={busy} onClick={()=>openQuestions(entry)}>
+              <strong>{entry.brief.feature}</strong>
+              <small>Resume questions · {entry.coverage_review.gaps.length} pending</small>
+            </button>
+          </div>)}
           {history.map(entry => <div key={entry.id}>
             {confirmDelete === entry.id ? <>
               <p>Delete “{entry.feature}” from history? Saved cases stay in the repository.</p>
@@ -689,8 +737,15 @@ export function GenerateCases({project, name, target, environment, engine, catal
           </>}
         </fieldset>
       </form>
-      {scope && !preview && <section className="bn-review">
-        <h3 tabIndex={-1} ref={heading}>{scope.pages.length ? "Exploration completed" : "Review scope"}</h3>
+      {scope && clarify && <section className="bn-review">
+        <h3 tabIndex={-1} ref={heading}>Generation paused · {clarify.coverage_review.gaps.length} open {clarify.coverage_review.gaps.length===1 ? "question" : "questions"}</h3>
+        {clarify.brief.keep_session && <p>Return through History before the deadline. Unsubmitted answers stay in this window.</p>}
+        <CoverageReview plan={clarify.coverage_review} expires={clarify.expires_at}
+          roles={[scope.draft.role,...(scope.draft.additional_roles ?? [])]} busy={busy}
+          onResume={generate} onEdit={edit}/>
+      </section>}
+      {scope && !preview && !clarify && <section className="bn-review">
+        <h3 tabIndex={-1} ref={heading}>{scope.pages.length ? "Review browser observations" : "Review scope"}</h3>
         <p>{scope.draft.instructions}</p>
         {scope.imports && <ImportReview items={scope.imports}/>}
         {scope.draft.requirement_text && <p>Using {scope.draft.requirement_text.length.toLocaleString()} characters of unreviewed text. Expected results still need reviewed rules.</p>}
@@ -717,7 +772,9 @@ export function GenerateCases({project, name, target, environment, engine, catal
                 }}/>
               <span><strong>Page {i+1} · {paths[i]}{page.role && " · "+page.role}</strong>{page.followed && <> · Followed {page.followed}</>}
                 <small>Headings and controls · {page.controls.join(" · ") || "None"}</small>
-                {!!page.links.length && <small>Available links · {page.links.join(" · ")}</small>}</span>
+                {!!page.buttons?.length && <small>Enabled buttons · {page.buttons.join(" · ")}</small>}
+                {!!page.links.length && <small>Available links · {page.links.map((link,j)=>link+(page.earlier_links?.includes(j+1) ? " (earlier page)" : "")).join(" · ")}</small>}
+                {page.limited && <small>Some labels were omitted. Check this page before continuing.</small>}</span>
             </label>)}
             </details>
           </>}
@@ -735,7 +792,7 @@ export function GenerateCases({project, name, target, environment, engine, catal
           {!!scope.pages.length && !pageIds.length && <p role="alert">Select at least one page to use for drafting.</p>}
           <div className="bn-actions">
             <button className="secondary" onClick={edit}>Edit brief</button>
-            <button className="primary" disabled={!!scope.pages.length && !pageIds.length} onClick={generate}><Sparkles size={16}/>{busy ? "Generating…" : scope.pages.length ? "Generate test cases" : "Generate drafts"}</button>
+            <button className="primary" disabled={!!scope.pages.length && !pageIds.length} onClick={()=>void generate()}><Sparkles size={16}/>{busy ? "Generating…" : scope.pages.length ? "Generate test cases" : "Generate drafts"}</button>
           </div>
         </fieldset>
       </section>}
@@ -754,18 +811,21 @@ export function GenerateCases({project, name, target, environment, engine, catal
           {!preview.observations?.some(p => p.role) && preview.observations?.some(p => p.followed) && <p><strong>Suggested memory note</strong> · {account ? role : "The browser"} followed {preview.observations.map(p => p.followed).filter(Boolean).join(" → ")} to reach {preview.observations.at(-1)?.controls[0] || "the last page"}.</p>}
           <p>Confirm each step and expected result against the cited clause before approval. No test has run.</p>
         </details>
+        {preview.coverage && <CoverageDetails coverage={preview.coverage}/>}
+        {preview.coverage && batches.length>1 && <p>Step evidence covers the first batch. Additional drafts are text only and need manual review.</p>}
         <DraftReview cases={cases} saved={saved} selected={selected} recent={recent} select={setSelected}
           busy={busy} matches={matches}/>
         {scope?.draft.environment_revision !== target.revision ?
           <p className="bn-warning">This environment has changed. Review a new scope before adding scenarios.</p> :
           <details className="bn-more">
           <summary>Add more scenarios</summary>
-          <p>Keep these drafts and use your brief, selected rules and up to 20 recent draft titles. Browser observations are used only for the first batch.</p>
+          {preview.coverage ? <p>These extra drafts use text only and require manual confirmation. To check new controls in the browser, edit the instructions and explore again.</p>
+            : <p>Keep these drafts and use your brief, selected rules and up to 20 recent draft titles.</p>}
           <label>What’s missing?
             <textarea disabled={busy} rows={2} maxLength={600} placeholder="Add cases for cancellations after partial delivery."
               value={feedback} onChange={e => setFeedback(e.target.value)}/>
           </label>
-          <button className="secondary" disabled={busy || !feedback.trim()} onClick={generate}><Plus size={16}/>Add scenarios</button>
+          <button className="secondary" disabled={busy || !feedback.trim()} onClick={()=>void generate()}><Plus size={16}/>{preview.coverage ? "Add text-only scenarios" : "Add scenarios"}</button>
         </details>}
         {message && <p role="status">{message}</p>}
         <div className="bn-actions">

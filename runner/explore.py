@@ -104,6 +104,8 @@ async def explore(job, site, paths, login_path, report, heartbeat=None):
     secrets = tuple(login.values()) if login else ()
     remaining = set(allowed)
     links = []
+    # Keep approved sibling routes reachable even on a page without a Back link.
+    discovered = {}
     server = FastMCP("BUGNUKE Playwright", log_level="ERROR")
     permit_login = False
     signed_in = False
@@ -193,7 +195,7 @@ async def explore(job, site, paths, login_path, report, heartbeat=None):
                 lambda r: r.url == login["url"] and r.request.method == "POST"
             ):
                 await page.locator(
-                    "button[type=submit]:visible, input[type=submit]:visible"
+                    "button[type=submit]:visible, input[type=submit]:visible, form button:not([type]):visible"
                 ).click()
             await page.locator("input[type=password]:visible").wait_for(state="hidden")
             if not signed_in:
@@ -222,25 +224,52 @@ async def explore(job, site, paths, login_path, report, heartbeat=None):
                 or await page.locator("input[type=password]:visible").count()
             ):
                 raise RuntimeError("Unexpected page or sign-in required.")
-            items = await page.locator(selector).evaluate_all(
-                "els => els.slice(0,100).map(e => [e.innerText.slice(0,100), e.href || ''])"
-            )
-            titles, controls = [], []
-            for text, href in items:
+            items = await page.locator(selector).evaluate_all("""els => els.map(e => [
+                e.innerText.slice(0,100), e.href || '',
+                e.matches('button:enabled') ? 'button' :
+                e.matches('label') && e.control?.matches('input:enabled:not([type=password]),textarea:enabled,select:enabled')
+                    ? 'field' : 'text'
+            ])""")
+            titles, controls, buttons, fields = [], [], [], []
+            limited = False
+            visible = {}
+            for text, href, kind in items:
                 title = label(text, secrets)
                 if not title:
                     continue
                 if href:
-                    if href in remaining and href not in links and len(links) < 12:
-                        links.append(href)
-                        titles.append(title)
-                elif title not in controls and len(controls) < 24:
+                    if href in remaining:
+                        visible[href] = title
+                elif title not in controls:
+                    if len(controls) >= 24:
+                        limited = True
+                        continue
                     controls.append(title)
+                if title in controls and kind in ('button', 'field'):
+                    group = buttons if kind == 'button' else fields
+                    if title not in group:
+                        group.append(title)
+            earlier = []
+            if job.get('typed_controls'):
+                discovered.update(visible)
+                earlier = [k for k in discovered if k in remaining and k not in visible]
+                visible.update({k:discovered[k] for k in earlier})
+            for href, title in visible.items():
+                if len(links) >= 12:
+                    limited = True
+                    break
+                links.append(href)
+                titles.append(title)
+            result = {"controls": controls, "links": titles}
+            if job.get('typed_controls'):
+                result.update(buttons=buttons, fields=fields, limited=limited,
+                              earlier_links=[i for i, href in enumerate(links, 1) if href in earlier])
+                current["path"] = urlsplit(page.url).path or "/"
             if job.get("live_preview"):
                 labels[:] = controls + titles
-                current.clear()
+                current.pop("frame", None)
                 current.update(await capture(page, allowed, labels))
-            return json.dumps({"controls": controls, "links": titles})
+            return json.dumps(result)
 
         def run(session):
             bridge = MCPBridge(Transport(session), allowed_tools=set(job["tools"]))

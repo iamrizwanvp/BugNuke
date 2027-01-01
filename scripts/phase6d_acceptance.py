@@ -89,6 +89,29 @@ class FixtureModel(BaseHTTPRequestHandler):
             context = json.loads(prompt.split("\n", 1)[1])
             size = 7 if context.get("workflow_roles") else 2 if context["rules"] else 1
             result = {"scenarios": [f"Order workflow {i}" for i in range(size)]}
+        elif prompt.startswith("Map requested"):
+            context = json.loads(prompt.split("\n", 1)[1])
+            roles = context.get("workflow_roles", [context["role"]])
+            if len(roles) > 1:
+                assert roles == ["Purchaser", "Dispatch lead"]
+                assert context["author_guidance"][0]["name"] == "rules.md"
+                assert [p["role"] for p in context["browser_observations"]] == ["Purchaser"]*4 + ["Dispatch lead"]*2
+                assert context["reviewer_focus"] == "Check pending approval"
+            else:
+                assert context["unreviewed_requirement"] == "A lead reviews dispatch orders."
+                assert context["business_module"] == "Dispatch"
+                assert context["category"] == "Permissions"
+                assert "Warehouse" not in str(context["browser_observations"])
+                assert context["reviewer_focus"] == "Check the saved order status"
+            steps = []
+            for actor in roles:
+                control = next(t for t in context["targets"] if t["actor"] == actor
+                               and t["kind"] == "button" and t["label"] == "Review order")
+                steps.append({"actor": actor, "task": "Review order", "target": control["id"],
+                              "label": control["label"], "checks": [c["id"] for c in context["checklist"]]})
+            titles = context["planned_cases"] if len(roles) > 1 else ["Review order approval"]
+            result = {"cases": [{"title": title, "priority": "High", "scenario": "Orders",
+                                 "category": "Happy path", "steps": steps} for title in titles]}
         else:
             context = json.loads(prompt.split("\n", 1)[1])
             more = context["avoid_repeating_titles"]
@@ -372,7 +395,7 @@ def verify(args, folder, portal):
             q(".bn-review .bn-pick input").first.uncheck()
             expect(q(".bn-review textarea")).not_to_have_value("Dispatch lead · Warehouse → Order approvals")
             expect(q(".bn-review textarea")).to_have_value("Dispatch lead · Order approvals")
-            q(".bn-review textarea").fill("Check the saved status")
+            q(".bn-review textarea").fill("Check the saved order status")
 
             def widths(stage):
                 for width in (1440, 768, 390, 320, 390):
@@ -419,7 +442,7 @@ def verify(args, folder, portal):
                 assert len(drafts) == 1
                 q(".bn-more summary").click()
                 q(".bn-more textarea").fill("Include a rejected order")
-                click("Add scenarios")
+                click("Add text-only scenarios")
                 expect(q(".bn-preview article")).to_have_count(2)
                 expect(q(".bn-preview article").last).to_contain_text("Review rejected order")
                 assert len(drafts) == 2

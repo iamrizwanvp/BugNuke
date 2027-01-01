@@ -299,6 +299,20 @@ dialog:has(.bn-generation) h2 { font-size:clamp(21px, 3vw, 26px); letter-spacing
 .bn-generation h4, .bn-draft-stats span { display: flex; align-items: center; gap: 7px; }
 .bn-generation h4 { font-size: 15px; margin-top: 18px; }
 .bn-generation .bn-review fieldset { min-width: 0; }
+.bn-clarify, .bn-gap, .bn-evidence[open] { display:grid; gap:10px; min-width:0; }
+.bn-clarify { margin-top:12px; }
+.bn-clarify summary, .bn-evidence summary {
+  min-height:44px; padding:10px 0; color:#4936b2; font-size:14px; cursor:pointer; font-weight:600;
+}
+.bn-evidence summary svg { vertical-align:middle; }
+.bn-gap, .bn-evidence > div { padding:14px 0; border-top:1px solid #dce3ec; font-size:14px; }
+.bn-generation .bn-gap h4 { color:#81410c; margin:0; }
+.bn-clarify li { margin:6px 0; font-size:14px; }
+.bn-clarify ol { padding-left:22px; }
+.bn-generation .bn-gap label:has(textarea) { margin:0; }
+.bn-gap .bn-check { min-height:44px; margin:0; }
+.bn-gap textarea:focus-visible, .bn-gap select:focus-visible { outline:2px solid #5140be; outline-offset:2px; }
+.bn-clarify button { min-height:44px; }
 .bn-generation .bn-pick {
   display: grid; grid-template-columns: 20px minmax(0,1fr); align-items: baseline;
   margin: 0; padding: 12px 2px; min-height: 44px; gap: 10px; cursor: pointer;

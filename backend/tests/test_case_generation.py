@@ -27,6 +27,15 @@ def response(**overrides):
     }
 
 
+def browser_response(label="Orders", **overrides):
+    item = {"title": "Review orders", "scenario": "Orders", "priority": "High",
+            "category": "Happy path", "steps": [{"actor": "Area lead", "target": 1,
+            "label": label, "checks": [1], "task": "Inspect orders"}], **overrides}
+    result = response()
+    result["choices"][0]["message"]["content"] = json.dumps({"cases": [item]})
+    return result
+
+
 @unittest.skipUnless(
     os.getenv("BUGNUKE_TEST_DB") == "1", "requires disposable database"
 )
@@ -227,7 +236,7 @@ class GenerationTests(unittest.TestCase):
     @patch("backend.ai_generation.send_json")
     def test_objective_preview_stays_out_of_model_and_history(self, transport):
         self.explorer(["browser_snapshot", "browser_navigate"])
-        brief = dict(self.form, creation_method="objective", keep_session=True)
+        brief = dict(self.form, creation_method="objective", keep_session=True, instructions="Inspect orders.")
         start = dict(self.start, draft=brief, live_preview=True)
         created = self.client.post(self.explore, json=start)
         self.assertEqual(created.status_code, 200, created.text)
@@ -248,7 +257,7 @@ class GenerationTests(unittest.TestCase):
         other, email, _ = account()
         self.client.put(self.path + "/members", json={"email": email, "role": "maintainer"})
         self.assertEqual(other.get(session).status_code, 404)
-        transport.return_value = response()
+        transport.return_value = browser_response()
         request = dict(brief, exploration_id=work["id"], review={"sources": [], "pages": [0]})
         result = self.client.post(self.url, json=request)
         self.assertEqual(result.status_code, 200, result.text)
@@ -312,6 +321,8 @@ class GenerationTests(unittest.TestCase):
         self, transport
     ):
         self.explorer(["browser_snapshot", "browser_navigate"])
+        self.form["instructions"] = "Inspect orders."
+        self.start["draft"] = self.form
         created = self.client.post(self.explore, json=self.start)
         self.assertEqual(created.status_code, 200, created.text)
         job = created.json()["id"]
@@ -326,13 +337,14 @@ class GenerationTests(unittest.TestCase):
         self.assertEqual(
             self.client.get(self.explore + "/" + job).json()["state"], "complete"
         )
-        review = {"sources": [], "pages": [1], "focus": "Check the exact limit"}
+        review = {"sources": [], "pages": [1], "focus": "Check the exact limit for orders"}
         draft = dict(self.form, exploration_id=job, review=review)
         self.assertEqual(
             self.client.post(self.url, json=dict(draft, role="Different")).status_code,
             409,
         )
-        transport.return_value = response()
+        transport.return_value = browser_response(steps=[{"actor": "Area lead", "target": 1,
+            "label": "Search orders", "checks": [1, 2], "task": "Inspect orders"}])
         for invalid in ([0, 2], [1, 1], [-1], ["1"]):
             rejected = self.client.post(
                 self.url, json=dict(draft, review=dict(review, pages=invalid))
@@ -355,6 +367,103 @@ class GenerationTests(unittest.TestCase):
         ):
             self.assertNotIn(private, str(transport.call_args_list))
         self.assertEqual(self.client.post(self.url, json=draft).status_code, 404)
+
+    @patch("backend.ai_generation.send_json")
+    def test_browser_stops_for_unsupported_actions_and_omissions_then_resumes_once(self, transport):
+        self.explorer(["browser_snapshot", "browser_navigate"])
+        brief = dict(self.form, creation_method="explore", keep_session=True,
+                     instructions="Create sale, close invoice, download and print invoice.")
+        sid = self.client.post(self.explore, json=dict(self.start, draft=brief)).json()["id"]
+        self.assertEqual(self.claim()["id"], sid)
+        self.client.post(self.worker + "/" + sid, headers=self.auth, json={
+            "index": 0, "path": "/invoices", "observation": {
+                "controls": ["Invoices", "Closed invoice", "Download invoice", "Print invoice"],
+                "buttons": ["Download invoice", "Print invoice"], "links": []}})
+        steps = [{"actor":"Area lead","task":goal,"target":target,"label":label,"checks":[i]}
+                 for i, (goal,target,label) in enumerate([
+                     ("Create sale",1,"Create sale"), ("Close invoice",2,"Closed invoice"),
+                     ("Download invoice",3,"Download invoice")], 1)]
+        transport.return_value = browser_response(steps=steps)
+        body = dict(brief, exploration_id=sid, review={"pages":[0],"sources":[]})
+        first = self.client.post(self.url, json=body)
+        self.assertEqual(first.status_code, 200, first.text)
+        self.assertNotIn("cases", first.json())
+        pending = self.ai + "/pending-coverage"
+        self.assertEqual(self.client.get(pending).json(), [first.json()])
+        self.assertNotIn("fixture-password", first.text)
+        other, email, _ = account()
+        self.client.put(self.path + "/members", json={"email":email, "role":"maintainer"})
+        self.assertEqual(other.get(pending).json(), [])
+        plan = first.json()["coverage_review"]
+        self.assertEqual([g["checks"] for g in plan["gaps"]], [[1], [2]])
+        self.assertNotIn("action", plan["cases"][0]["steps"][0])
+        answers = [{"index":i, "actor":"Area lead", "decision":decision, "detail":text}
+                   for i,(decision,text) in enumerate([("manual","Use Sales to create the sale."),
+                     ("exclude","This tenant closes automatically.")])]
+        def resolve(answers, plan_id=plan["plan_id"], **changes):
+            return self.client.post(self.url, json=dict(body,review=dict(body["review"],
+                resolution={"plan_id":plan_id,"answers":answers}, **changes)))
+        self.assertEqual(resolve(answers[:-1]).status_code, 422)
+        self.assertEqual(resolve(answers + [answers[0]]).status_code, 422)
+        self.assertEqual(resolve(answers, "stale").status_code, 409)
+        self.assertEqual(resolve(answers, focus="different").status_code, 409)
+        result = resolve(answers)
+        self.assertEqual(result.status_code, 200, result.text)
+        draft = result.json()["cases"][0]
+        self.assertEqual([step["action"] for step in draft["steps"]], [
+            "Use Sales to create the sale.", "On “Invoices”, select “Download invoice”.",
+            "On “Invoices”, select “Print invoice”."])
+        self.assertEqual(result.json()["coverage"]["steps"][1]["status"], "excluded")
+        self.assertTrue(draft["question"])
+        self.assertFalse(draft["approved"] or any(s["expected"] for s in draft["steps"]))
+        self.assertEqual(self.client.get(pending).json(), [])
+        self.assertEqual(resolve(answers).status_code, 404)
+        self.assertEqual(self.client.get(self.path+"/workspace").json()["cases"], [])
+        transport.assert_called_once()
+
+    @patch("backend.ai_generation.send_json")
+    def test_explicit_page_order_uses_approved_links_without_model(self, transport):
+        self.explorer(["browser_snapshot", "browser_navigate"])
+        brief = dict(self.form, instructions="Explore Sales and Invoices.")
+        job = self.client.post(self.explore, json=dict(self.start, draft=brief)).json()["id"]
+        self.assertEqual(self.claim()["id"], job)
+        self.assertEqual(self.step(job, 0, ["Invoices", "Sales"]).json(), {"link": 2})
+        self.assertEqual(self.step(job, 1, ["Invoices"]).json(), {"link": 1})
+        self.assertEqual(self.step(job, 2, []).json(), {"link": 0})
+        transport.assert_not_called()
+
+    @patch("backend.ai_generation.send_json")
+    def test_browser_invalid_plan_retries_once_without_losing_evidence(self, transport):
+        self.explorer(["browser_snapshot", "browser_navigate"])
+        brief = dict(self.form, instructions="Inspect orders.", count=0, keep_session=True,
+                     creation_method="explore")
+        job = self.client.post(self.explore, json=dict(self.start, draft=brief)).json()["id"]
+        self.assertEqual(self.claim()["id"], job)
+        self.assertEqual(self.step(job, 0, []).json(), {"link": 0})
+        request = dict(brief, exploration_id=job, review={"sources": [], "pages": [0]})
+        invalid = response()
+        transport.side_effect = [invalid, invalid]
+        rejected = self.client.post(self.url, json=request)
+        self.assertEqual(rejected.status_code, 502, rejected.text)
+        self.assertEqual(transport.call_count, 2)
+        self.assertEqual(self.client.get(self.explore + "/" + job).json()["state"], "complete")
+        self.assertFalse(self.client.get(self.ai + "/authoring-sessions").json())
+        valid = response()
+        valid["choices"][0]["message"]["content"] = json.dumps({"scenarios": ["Review orders"]})
+        transport.side_effect = [invalid, valid, browser_response(label="Search orders")]
+        preview = self.client.post(self.url, json=request)
+        self.assertEqual(preview.status_code, 200, preview.text)
+        self.assertEqual(preview.json()["input_units"], 3 * 210)
+        self.assertEqual(preview.json()["coverage"]["steps"][0]["status"], "observed")
+        self.assertEqual(self.client.get(self.explore + "/" + job).status_code, 404)
+        session = preview.json()["session"]
+        more = dict(brief, session_id=session["id"], session_version=1,
+                    review={"sources": [], "pages": [], "focus": "Another example"})
+        transport.side_effect = [valid, response()]
+        extra = self.client.post(self.url, json=more)
+        self.assertEqual(extra.status_code, 200, extra.text)
+        self.assertIn("confirmed in the application", extra.json()["cases"][0]["question"])
+        self.assertNotIn("coverage", extra.json())
 
     @patch("backend.ai_generation.send_json")
     def test_cancel_while_model_is_planning(self, transport):

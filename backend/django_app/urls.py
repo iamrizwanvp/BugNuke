@@ -109,6 +109,7 @@ from . import ai_views, authoring_history, draft_views, order_views
 urlpatterns += [
     path("api/v1/projects/<uuid:project_id>/catalog/<uuid:item_id>/order-cases", order_views.preview),
     path("api/v1/projects/<uuid:project_id>/ai/case-drafts", draft_views.generate),
+    path("api/v1/projects/<uuid:project_id>/ai/pending-coverage", draft_views.pending),
     path("api/v1/projects/<uuid:project_id>/ai/authoring-sessions", authoring_history.history),
     path("api/v1/projects/<uuid:project_id>/ai/instructions", authoring_history.instructions),
     path("api/v1/projects/<uuid:project_id>/ai/instructions/save", authoring_history.save_instruction),

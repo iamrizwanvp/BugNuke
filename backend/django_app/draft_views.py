@@ -1,6 +1,8 @@
 """Generate unsaved test suggestions within the project's BUGNUKE policy."""
 
+import json
 import re
+from datetime import timedelta
 from uuid import UUID, uuid4
 
 from cryptography.fernet import InvalidToken
@@ -8,7 +10,7 @@ from django.db import connection
 from django.db.models import Sum
 from django.utils import timezone
 
-from backend import ai_generation as drafting
+from backend import ai_generation as drafting, browser_drafts
 from backend.ai_contracts import AgentPolicy, AIRequest, ModelConfig
 from backend.ai_orchestrator import AIOrchestrator, AIUnavailable
 from backend.catalog import Reference
@@ -23,6 +25,7 @@ from .models import (
     AIAgentPolicy,
     AIProviderConfig,
     AIUsageEvent,
+    BrowserExploration,
     CaseRevision,
     CatalogRevision,
     MemoryRevision,
@@ -297,10 +300,24 @@ def apply_review(review, rules, pages):
 def generate_coverage(scoped, policy, data, profile, rules, pages, imports):
     results, cases = [], []
     plan = []
+
+    def structured(prompt, count, parse, correction):
+        # Only retry invalid structured output. Provider, access and policy failures
+        # propagate immediately. Both calls are charged and included in the preview.
+        results.append(complete(scoped, policy, prompt, count))
+        try:
+            return parse(results[-1].text)
+        except HTTPException as exc:
+            if not data.exploration_id or exc.status_code != 502:
+                raise
+        retry = prompt.replace("\n", " " + correction + "\n", 1)
+        results.append(complete(scoped, policy, retry, count))
+        return parse(results[-1].text)
+
     if not imports and not data.count:
         prompt = drafting.make_prompt(data, profile, rules, pages, planning=True)
-        results.append(complete(scoped, policy, prompt, 5))
-        plan = drafting.plan_titles(results[-1].text)
+        plan = structured(prompt, 5, drafting.plan_titles,
+                          "The previous format failed validation. Return only a scenarios array of short strings inside a JSON object. Keep each under 100 characters.")
     # Keep each response small enough for the provider. Process every group.
     total = len(imports or plan) or data.count
     for offset in range(0, total, 4):
@@ -310,12 +327,16 @@ def generate_coverage(scoped, policy, data, profile, rules, pages, imports):
                      enumerate((imports or [])[offset:offset + size], 1)]
         part = data.model_copy(update={"count": size, "case_refs": (data.case_refs or [])[offset:offset + size]})
         prompt = drafting.make_prompt(part, profile, rules, pages, originals, scenarios=group)
-        results.append(complete(scoped, policy, prompt, size))
-        batch = drafting.parse_drafts(results[-1].text, part, rules, originals)
-        if group and len(batch) != size:
-            raise HTTPException(502, "The provider skipped planned cases. Retry generation.")
+        def parse_batch(text):
+            batch = drafting.parse_drafts(text, part, rules, originals)
+            if group and len(batch) != size:
+                raise HTTPException(502, "The provider skipped planned cases. Retry generation.")
+            return batch
+
+        batch = structured(prompt, size * 2 if data.exploration_id else size, parse_batch,
+                           "The previous response failed validation. Follow the exact JSON shape. Use only selected actors, short titles, integer ids and one case per planned title.")
         cases.extend(batch)
-    if data.additional_roles and not data.session_id:
+    if data.additional_roles and not data.session_id and not data.exploration_id:
         roles = [data.role, *data.additional_roles]
 
         def covers_handoffs(case):
@@ -325,6 +346,67 @@ def generate_coverage(scoped, policy, data, profile, rules, pages, imports):
         if not any(covers_handoffs(case) for case in cases):
             raise HTTPException(502, "No draft covered all selected roles in order. Clarify the handoffs and retry.")
     return cases, results
+
+
+def review_payload(row, checkpoint):
+    return {
+        "coverage_review": checkpoint["plan"],
+        "brief": checkpoint["brief"],
+        "expires_at": row.expires_at.isoformat(),
+    }
+
+
+@endpoint(["GET"], project=True)
+def pending(request, response, user, principal, data, project_id):
+    with project_transaction(principal, "maintainer") as project:
+        rows = BrowserExploration.objects.filter(
+            project_id=project, user_id=principal["user_id"], state="complete",
+            expires_at__gt=timezone.now(), data__resume=True,
+        ).order_by("-expires_at")
+        return [review_payload(row, json.loads(cipher().decrypt(row.data["checkpoint"].encode())))
+                for row in rows]
+
+
+def browser_review(row, data, rules, pages, knowledge, generate):
+    # Bind answers to these exact inputs. Old answers cannot approve a new plan.
+    brief = data.model_dump(mode="json", exclude_none=True, exclude={"review": {"resolution"}})
+    if not data.review:
+        brief["review"] = drafting.ScopeReview(
+            sources=[r["source"] for r in rules], pages=list(range(len(pages)))
+        ).model_dump(exclude_none=True)
+    snapshot = {"brief": brief, "rules": rules,
+                "memory": [[str(m["id"]), m["revision"]] for m in knowledge]}
+    resolution = data.review.resolution if data.review else None
+    if row.data.get("checkpoint"):
+        saved = json.loads(cipher().decrypt(row.data["checkpoint"].encode()))
+        if any(saved[k] != v for k, v in snapshot.items()):
+            raise HTTPException(409, "Scope or project memory changed. Review a new exploration.")
+        if not resolution:
+            return review_payload(row, saved)
+        if resolution.plan_id != saved["plan"]["plan_id"]:
+            raise HTTPException(409, "These questions belong to a different exploration.")
+        plan, usage = saved["plan"], saved["usage"]
+    else:
+        if resolution:
+            raise HTTPException(409, "There are no pending questions for this exploration.")
+        proposals, usage = generate()
+        # A maintainer may have revoked the runner or cancelled during provider I/O.
+        from .exploration import check_draft_access
+        check_draft_access(row)
+        plan = browser_drafts.prepare(data, rules, pages, proposals)
+        if plan["gaps"]:
+            saved = {**snapshot, "plan": plan, "usage": usage}
+            row.data["checkpoint"] = cipher().encrypt(json.dumps(saved).encode()).decode()
+            row.data["resume"] = data.keep_session
+            row.data.pop("frame", None)
+            row.expires_at = timezone.now() + timedelta(minutes=30)
+            updated = BrowserExploration.objects.filter(id=row.id, state="complete").update(
+                data=row.data, expires_at=row.expires_at)
+            if not updated:
+                raise HTTPException(409, "This exploration was cancelled.")
+            return review_payload(row, saved)
+    cases, coverage = browser_drafts.resolve(plan, resolution.answers if resolution else [], data, rules)
+    return {"cases": cases, "coverage": coverage, **usage}
 
 
 @endpoint(["POST"], drafting.DraftRequest, project=True)
@@ -353,36 +435,60 @@ def generate(request, response, user, principal, data, project_id):
         imports = repository_cases(scoped, data)
         pages = []
         navigation_units = 0
+        row = None
         if data.exploration_id:
-            from .exploration import consume
+            from .exploration import consume, for_drafting
 
-            pages, navigation_units = consume(scoped, principal, data, policy)
+            row = for_drafting(scoped, principal, data, policy)
+            pages = row.data["pages"]
+            navigation_units = row.data.get("navigation_units", 0)
         rules, pages = apply_review(data.review, reviewed_rules(scoped, data), pages)
+        if row and not pages:
+            raise HTTPException(422, "Select at least one observed page.")
         session = authoring_history.prepare(scoped, principal, data, rules, policy)
+        browser_followup = bool(session and session[1]["batches"] and "coverage" in session[1]["batches"][0])
         try:
             profile = {**target.profile, "project_knowledge": project_knowledge(scoped, data)}
-            cases, results = generate_coverage(scoped, policy, data, profile, rules, pages, imports)
-            for case in cases:
+            def run():
+                cases, results = generate_coverage(scoped, policy, data, profile, rules, pages, imports)
+                return cases, {
+                    "provider": results[-1].provider.value, "model": results[-1].model,
+                    "input_units": sum(r.input_units for r in results),
+                    "output_units": sum(r.output_units for r in results),
+                }
+
+            if row:
+                preview = browser_review(row, data, rules, pages, profile["project_knowledge"], run)
+                if "coverage_review" in preview:
+                    return preview
+            else:
+                cases, usage = run()
+                preview = {"cases": cases, **usage}
+                if browser_followup or data.creation_method == "explore" or (
+                    data.creation_method == "objective" and data.review and data.review.previous_titles
+                ):
+                    for case in cases:
+                        check = "Which steps and controls have you confirmed in the application?"
+                        question = f'{check} {case["question"]}'.strip()
+                        case["question"] = question if len(question) <= 600 else check
+                        case["custom_columns"].append({"name": "Evidence", "value": "Text only"})
+            for case in preview["cases"]:
                 case["tenant"] = data.tenant
                 case["memory_refs"] = [{"id": m["id"], "revision": m["revision"]} for m in profile["project_knowledge"]]
                 case["memory_refs"].extend(r["memory_ref"] for r in rules if r.get("memory_ref") and r["source"] == case.get("source"))
-            result = results[-1]
         except HTTPException as exc:
             # Commit usage even if the provider returned invalid drafts.
             failure = exc
         else:
-            preview = {
-                "cases": cases,
-                "provider": result.provider.value,
-                "model": result.model,
+            if row:
+                consume(row)
+            preview.update({
                 "policy_revision": policy.revision,
                 "rule_count": len(rules),
                 "knowledge": profile["project_knowledge"],
                 "observations": pages,
                 "navigation_units": navigation_units,
-                "input_units": sum(r.input_units for r in results),
-                "output_units": sum(r.output_units for r in results),
-            }
+            })
             if session:
                 preview["session"] = authoring_history.append(session, preview, data.review)
             return preview
